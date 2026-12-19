@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 .state/
 bot_token.txt
+oddiwire_key.txt
