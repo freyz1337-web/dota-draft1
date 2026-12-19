@@ -400,6 +400,11 @@ def draft_fit(stats, rows):
         k = min((i / 100 for i in range(0, 201)), key=ll)
         acc = sum((x > 0) == bool(y) for x, y in zip(win_x, win_y) if x) / max(1, sum(1 for x in win_x if x))
         out.update({"k": k, "logloss": round(ll(k), 4), "logloss_coin": round(math.log(2), 4), "acc": round(acc, 4)})
+        fav = [(abs(1 / (1 + math.exp(-k * x)) - 0.5) + 0.5, (x > 0) == bool(y)) for x, y in zip(win_x, win_y) if x]
+        out["buckets"] = []
+        for lo, hi in ((0.5, 0.52), (0.52, 0.54), (0.54, 0.56), (0.56, 1.01)):
+            b = [h for f, h in fav if lo <= f < hi]
+            out["buckets"].append({"lo": lo, "hi": min(hi, 1.0), "n": len(b), "hit": round(sum(b) / len(b), 4) if b else None})
     totals = {}
     for key, (pairs, _) in tot.items():
         if len(pairs) < 100:
@@ -409,8 +414,14 @@ def draft_fit(stats, rows):
         mae_mean = sum(abs(y) for _, y in pairs) / len(pairs)
         mae_model = sum(abs(y - scale * e) for e, y in pairs) / len(pairs)
         hit = sum((e > 0) == (y > 0) for e, y in pairs if e and y) / max(1, sum(1 for e, y in pairs if e and y))
+        steps = (2, 4, 6, 8) if key == "kills" else (60, 120, 180, 240)
+        buckets = []
+        for lo, hi in zip((0,) + steps, steps + (10 ** 9,)):
+            b = [(scale * e > 0) == (y > 0) for e, y in pairs if lo <= abs(scale * e) < hi and e and y]
+            buckets.append({"lo": lo, "hi": hi if hi < 10 ** 9 else None, "n": len(b),
+                            "hit": round(sum(b) / len(b), 4) if b else None})
         totals[key] = {"scale": round(scale, 4), "n": len(pairs), "mae_mean": round(mae_mean, 2),
-                       "mae_model": round(mae_model, 2), "side_hit": round(hit, 4),
+                       "mae_model": round(mae_model, 2), "side_hit": round(hit, 4), "buckets": buckets,
                        "useful": mae_model < 0.98 * mae_mean and hit > 0.53}
     out["totals"] = totals
     return out

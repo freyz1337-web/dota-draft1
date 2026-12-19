@@ -67,5 +67,16 @@ class Model:
             if base is None:
                 continue
             pred = base + t["scale"] * sum(self._effect(h, i_sum, i_n, mp, mq) for h in heroes)
-            out[key] = {"pred": pred, "mean": base, "ok": t.get("useful", False)}
+            dev = abs(pred - base)
+            hist = next((b for b in t.get("buckets", []) if b["lo"] <= dev and (b["hi"] is None or dev < b["hi"])), None)
+            out[key] = {"pred": pred, "mean": base, "ok": t.get("useful", False), "hist": hist}
         return out
+
+
+def strength(hist):
+    """Словесная сила сигнала по тому, как часто исторически угадывалась сторона тотала при таком отклонении."""
+    if not hist or not hist.get("n") or hist.get("hit") is None:
+        return "нет данных"
+    h = hist["hit"]
+    word = "сильный" if h >= 0.7 else "средний" if h >= 0.6 else "слабый" if h >= 0.55 else "нет сигнала"
+    return f"{word}: при таком отклонении угадано {100 * h:.0f}% из {hist['n']} матчей"

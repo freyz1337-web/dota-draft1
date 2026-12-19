@@ -54,7 +54,8 @@ th.s{cursor:pointer}
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
 <section id="t-bets">
-<div class="bar"><label>Рынок <select id="bmk"><option value="all">Все ставки</option><option value="match">Победа в матче</option><option value="map1">Победа на 1-й карте</option></select></label></div>
+<select id="bmk" hidden><option value="all">Все ставки</option></select>
+<p class="note" style="margin:12px 0 0">До матча модель ставит только на победу в матче, по силе команд (рейтингу). Пики до матча неизвестны, поэтому на отдельные карты она не ставит.</p>
 <div class="card">
 <h2>Виртуальный банк</h2>
 <div class="kpis" id="bk"></div>
@@ -133,7 +134,10 @@ th.s{cursor:pointer}
 <div id="res"></div>
 <p class="note">Шанс строится по винрейтам героев в выбранном патче (колонка «Оценка» в таблице) и откалиброван по реальным результатам про-матчей, поэтому обычно близок к 50%: сам по себе драфт решает немного. Тоталы — по тому, насколько игры с этими героями в среднем длиннее или кровавее обычного. Синергии и контрпики не учитываются.</p>
 </div>
-<div class="card"><h2>Насколько драфт вообще что-то предсказывает</h2><div id="model"></div></div>
+<div class="card"><h2>Насколько драфт вообще что-то предсказывает</h2><div id="model"></div>
+<h2 style="margin-top:14px">При каком перевесе прогноз сбывается</h2>
+<p class="note" style="margin-top:0">Каждый про-матч оценён без него самого. «Угадано» — как часто сбывалась сторона, на которую указывала модель.</p>
+<div class="wrap"><table><thead><tr><th class="l">Прогноз</th><th class="l">Перевес</th><th>Матчей</th><th>Угадано</th></tr></thead><tbody id="thr"></tbody></table></div></div>
 <div class="card">
 <h2>Герои</h2>
 <input id="q" placeholder="Поиск героя">
@@ -301,6 +305,7 @@ function render(){
     $("sum").textContent=mode==="mix"?line(s.pro,"Про-матчи")+" "+line(s.public,"Публичные"):line(s[mode],mode==="pro"?"Про-матчи":"Публичные");
     table();draft();
   }
+  thresholds();
   const txt=(m,t)=>m?t+": на "+m.test+" новых матчах (всего "+m.n+") драфт даёт точность "+pct(m.accuracy)+" при базе "+pct(m.baseline)+".":t+": пока слишком мало матчей для проверки (нужно хотя бы 500).";
   const M=D.model||{};
   const dr=D.draft||{}, tt=dr.totals||{}, mm=v=>Math.round(v/60*10)/10;
@@ -308,6 +313,14 @@ function render(){
     +(tt.dur?" Время: ошибка прогноза "+mm(tt.dur.mae_model)+" мин против "+mm(tt.dur.mae_mean)+" мин у простого среднего, сторона тотала угадана в "+pct(tt.dur.side_hit)+".":"")
     +(tt.kills?" Фраги: ошибка "+tt.kills.mae_model.toFixed(1)+" против "+tt.kills.mae_mean.toFixed(1)+" у среднего, сторона тотала угадана в "+pct(tt.kills.side_hit)+".":"");
   $("model").textContent=(mode==="mix"?txt(M.pro,"Про-матчи")+" "+txt(M.public,"Публичные"):txt(M[mode],mode==="pro"?"Про-матчи":"Публичные"))+" База — это простое «всегда ставить на одну сторону». Чем ближе точность к базе, тем меньше драфт сам по себе объясняет исход."+extra;
+}
+function thresholds(){
+  const t=$("thr");if(!t)return;t.textContent="";
+  const dr=D.draft||{}, T=dr.totals||{};
+  const add=(name,list,fmt)=>(list||[]).forEach(b=>t.appendChild(row([[name,"l"],[fmt(b),"l"],[b.n],[b.hit==null?"—":pct(b.hit),b.hit!=null&&b.n>=30&&b.hit>=0.6?"ok":""]])));
+  add("Тотал фрагов",T.kills&&T.kills.buckets,b=>b.hi==null?"от "+b.lo+" фрагов от среднего":b.lo+"–"+b.hi+" фрагов");
+  add("Тотал времени",T.dur&&T.dur.buckets,b=>b.hi==null?"от "+b.lo/60+" мин от среднего":b.lo/60+"–"+b.hi/60+" мин");
+  add("Победа по драфту",dr.buckets,b=>Math.round(b.lo*100)+"–"+Math.round(b.hi*100)+"% у фаворита");
 }
 function table(){
   const H=heroData();if(!H)return;
@@ -333,7 +346,9 @@ function totalsPred(ids){
       const d=r&&r[iN]?r[iS]-r[iN]*mp:0, n=r&&r[iN]?r[iN]:0;
       sum+=(d+K*prior)/(n+K);
     });
-    out[key]={pred:base+t.scale*sum,mean:base,ok:t.useful,check:t};
+    const pred=base+t.scale*sum, dev=Math.abs(pred-base);
+    const hist=(t.buckets||[]).find(b=>b.lo<=dev&&(b.hi==null||dev<b.hi));
+    out[key]={pred,mean:base,ok:t.useful,hist};
   });
   return out;
 }
@@ -355,10 +370,12 @@ function draft(){
   const T=totalsPred(ids);
   const line=(t,label,fmt)=>{const more=t.pred>t.mean;
     const p=el("p");p.append(el("b",label+": ~"+fmt(t.pred)),document.createTextNode(" при среднем по патчу "+fmt(t.mean)+" → склонность к "),el("b","тоталу "+(more?"больше":"меньше"),more?"ok":"no"));
-    if(!t.ok)p.appendChild(el("span"," (сигнал слабый: на проверке почти не лучше среднего)","dim"));
+    const h=t.hist, hit=h&&h.hit!=null?h.hit:null;
+    const word=hit==null?"нет данных":hit>=0.7?"сильный сигнал":hit>=0.6?"средний сигнал":hit>=0.55?"слабый сигнал":"сигнала нет";
+    p.appendChild(el("span"," ("+word+(hit!=null?": при таком отклонении сторона угадана в "+pct(hit)+" из "+h.n+" матчей":"")+")",hit!=null&&hit>=0.6?"ok":"dim"));
     res.appendChild(p)};
-  if(T.dur)line(T.dur,"Время",v=>Math.round(v/60)+" мин");
   if(T.kills)line(T.kills,"Фраги",v=>Math.round(v)+"");
+  if(T.dur)line(T.dur,"Время",v=>Math.round(v/60)+" мин");
   if(!T.dur&&!T.kills)res.appendChild(el("p","Для тоталов в этом патче пока мало матчей.","note"));
 }
 </script>

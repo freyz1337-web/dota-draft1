@@ -23,6 +23,9 @@ SHOW_HOURS = 48                 # показываем на сайте пред�
 ALIAS_FILE = "team_aliases.json"
 # рынки OddsPapi: 161 победа в матче (161 = команда 1, 162 = команда 2), 163 победа на 1-й карте (163 / 164)
 MARKETS = {"match": ("161", "161", "162"), "map1": ("163", "163", "164")}
+# До матча ставим только на победу в матче: это ставка на силу команд (рейтинг). Ставка на карту без пиков
+# смысла не имеет, поэтому рынок 1-й карты используется только для определения формата Bo1/Bo3.
+DECIDE = ("match",)
 S = requests.Session()
 STATE = {"exhausted": False, "calls": 0, "budget": 60}
 
@@ -160,7 +163,7 @@ def decide(con, f, odds, t1, t2):
     now = int(time.time())
     bo = best_of(odds)
     p_map = 1 / (1 + 10 ** ((t2["rating"] - t1["rating"]) / 400))
-    for mk in MARKETS:
+    for mk in DECIDE:
         if con.execute("select 1 from bets where fixture_id=? and market=?", (f["fixtureId"], mk)).fetchone():
             continue
         if mk == "match" and bo not in (1, 3, 5):
@@ -252,6 +255,7 @@ def plan_budget():
 def update(con, ratings):
     """Главная функция: рассчитать старые ставки, принять решения по ближайшим матчам, вернуть данные для сайта."""
     db_init(con)
+    con.execute("delete from bets where market='map1'")  # старые ставки на 1-ю карту до пиков убираем
     if not KEY:
         print("OddsPapi: ключ не задан, ставки пропущены")
         return export(con, [])
@@ -290,7 +294,7 @@ def export(con, upcoming):
             "price", "ev", "result", "profit"]
     bets = [dict(zip(cols, r)) for r in rows]
     summary = {}
-    for mk in list(MARKETS) + ["all"]:
+    for mk in list(DECIDE) + ["all"]:
         done = [b for b in bets if b["pick"] and b["result"] and (mk == "all" or b["market"] == mk)]
         open_ = [b for b in bets if b["pick"] and not b["result"] and (mk == "all" or b["market"] == mk)]
         won = sum(1 for b in done if b["profit"] and b["profit"] > 0)
@@ -300,7 +304,7 @@ def export(con, upcoming):
                        "roi": round(profit / staked, 4) if staked else None}
     # кто точнее: модель или рынок (вероятность букмекеров без маржи), по всем оценённым матчам с результатом
     cmp_ = {}
-    for mk in MARKETS:
+    for mk in DECIDE:
         ev = [b for b in bets if b["market"] == mk and b["result"] in ("1", "2")]
         if ev:
             w = [1.0 if b["result"] == "1" else 0.0 for b in ev]

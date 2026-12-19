@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from draft_model import Model
+from draft_model import Model, strength
 
 TOKEN = os.environ.get("TELEGRAM_TOKEN")
 STATE_FILE = ".state/live.json"
@@ -98,22 +98,22 @@ def message(model, g, rad, dire, map_no):
     lines.append(f"{e(dn)}: " + e(", ".join(name(h) for h in dire)))
     lines.append("")
     if abs(p - 0.5) < 0.02:
-        lines.append(f"<b>Драфт примерно равный</b> ({e(rn)} {pct(p)})")
+        lines.append(f"Драфт примерно равный ({e(rn)} {pct(p)})")
     else:
-        lines.append(f"<b>Преимущество по драфту: {e(fav)} {pct(pf)}</b>")
+        lines.append(f"Перевес по драфту: {e(fav)} {pct(pf)} (на победу драфт почти не влияет, не ставь только по нему)")
     best = sorted(((model.winrate(h)[0], h) for h in rad + dire), reverse=True)
     lines.append("Сильнейшие в патче: " + e(", ".join(f"{name(h)} {pct(w)}" for w, h in best[:2])))
     tot = model.totals(rad + dire)
-    if tot.get("dur"):
-        t = tot["dur"]
-        side = "больше" if t["pred"] > t["mean"] else "меньше"
-        note = "" if t["ok"] else " (слабый сигнал)"
-        lines.append(f"Время: ~{fmt_minutes(t['pred'])} при среднем {fmt_minutes(t['mean'])} → склонность к тоталу {side}{note}")
     if tot.get("kills"):
         t = tot["kills"]
         side = "больше" if t["pred"] > t["mean"] else "меньше"
-        note = "" if t["ok"] else " (слабый сигнал)"
-        lines.append(f"Фраги: ~{t['pred']:.0f} при среднем {t['mean']:.0f} → склонность к тоталу {side}{note}")
+        lines.append(f"<b>Фраги: ~{t['pred']:.0f}</b> при среднем {t['mean']:.0f} → тотал <b>{side}</b>")
+        lines.append(f"   ({e(strength(t['hist']))})")
+    if tot.get("dur"):
+        t = tot["dur"]
+        side = "больше" if t["pred"] > t["mean"] else "меньше"
+        lines.append(f"Время: ~{fmt_minutes(t['pred'])} при среднем {fmt_minutes(t['mean'])} → тотал {side}")
+        lines.append(f"   ({e(strength(t['hist']))})")
     lines.append(f"<i>Патч {e(model.patch)}. Оценка только по героям, без учёта силы команд.</i>")
     return "\n".join(lines)
 
