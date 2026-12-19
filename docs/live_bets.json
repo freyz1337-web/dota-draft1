@@ -28,8 +28,10 @@
 "line": 57.5,
 "pred": 52.5,
 "stake": 10.0,
-"result": null,
-"profit": null
+"result": "lose",
+"profit": -10.0,
+"actual_kills": 62,
+"winner": "dire"
 },
 {
 "match_id": "9154329659",
@@ -58,8 +60,10 @@
 "pick": "dire",
 "p": 0.5729,
 "stake": 10.0,
-"result": null,
-"profit": null
+"result": "win",
+"profit": 8.5,
+"actual_kills": 62,
+"winner": "dire"
 }
 ],
 "rules": {
@@ -72,5 +76,5 @@
 "reply_minutes": 30,
 "max_game_time": 600
 },
-"updated": 1797685136
+"updated": 1797686567
 }
