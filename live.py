@@ -219,14 +219,14 @@ def auto_bets(b, model, g, target):
     q = oddin.map_odds(target["rad"], target["dire"], target.get("map"))
     if "error" in q:
         print("   кэфы Oddin:", q["error"])
-        return []
+        return ["Не ставим (кэфов Oddin нет — можешь прислать кэфы с Parik24)."]
     out = []
     if q.get("kills"):
         line, po, pu = q["kills"]
         out += judge_kills(b, target, model, line, [po, pu], source="Oddin")
     if q.get("win"):
         out += judge_win(b, target, model, q["win"][0], q["win"][1], source="Oddin")
-    return [x for x in out if x.startswith("✅")]  # пишем только то, что ставим
+    return [x for x in out if x.startswith("✅")] or ["Не ставим."]  # пишем только то, что ставим
 
 
 HELP = ("Ответь (Reply) на сообщение с драфтом кэфами с Parik24:\n"
