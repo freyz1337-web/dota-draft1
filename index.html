@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Dota 2: статистика патча и оценка драфта</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1c1f24;--mut:#667085;--bd:#d9dde3;--rad:#2e9e4f;--dir:#d6453d}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa3af;--bd:#2f3541;--rad:#4cc275;--dir:#f06a62}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+main{max-width:900px;margin:0 auto}
+h1{font-size:22px;margin:4px 0 2px}h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-top:12px}
+.bar{display:flex;gap:12px;flex-wrap:wrap}
+label{display:flex;gap:6px;align-items:center;color:var(--mut)}
+select,input{padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+.teams{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.teams input{width:100%;margin-bottom:6px}
+.score{display:flex;height:26px;border-radius:8px;overflow:hidden;font-size:13px;font-weight:600;color:#fff;margin-top:8px}
+.score div{display:flex;align-items:center;padding:0 10px;white-space:nowrap}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--bd)}
+th:first-child,td:first-child{text-align:left}
+th{cursor:pointer;color:var(--mut);font-weight:600;white-space:nowrap}
+.note{color:var(--mut);font-size:13px}
+@media (max-width:560px){.teams{gap:6px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Dota 2: статистика патча и оценка драфта</h1>
+<p class="sub" id="upd">Загрузка…</p>
+<div class="bar">
+<label>Патч <select id="patch"></select></label>
+<label>Матчи <select id="src"><option value="pro">Про-матчи</option><option value="public">Публичные, высокий рейтинг</option></select></label>
+</div>
+<div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
+<div class="card" id="sum"></div>
+<div class="card">
+<h2>Оценка драфта</h2>
+<datalist id="hl"></datalist>
+<div class="teams"><div id="tr"></div><div id="td"></div></div>
+<div id="res"></div>
+<p class="note">Оценка строится по средним винрейтам героев в выбранном патче, без учёта синергий и контрпиков. Это ориентир, а не прогноз для ставок.</p>
+</div>
+<div class="card"><h2>Проверка: насколько драфт вообще предсказывает победу</h2><div id="model"></div></div>
+<div class="card">
+<h2>Герои</h2>
+<input id="q" placeholder="Поиск героя">
+<div class="wrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
+<p class="note">Сглаженный винрейт подтягивает героев с малой выборкой к 50%, чтобы случайные серии не создавали ложных лидеров.</p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const K=30, sm=(w,g)=>(w+K/2)/(g+K);
+let D=null, sort={k:"g",dir:-1};
+const COLS=[["n","Герой"],["g","Игр"],["pr","Пик, %"],["wr","Винрейт, %"],["sw","Сглаж., %"]];
+const ins=[];
+["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=document.createElement("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
+fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(init).catch(()=>{$("upd").textContent="Данных ещё нет.";$("empty").hidden=false});
+function init(d){
+  D=d;
+  $("upd").textContent="Обновлено: "+d.updated;
+  d.patches.forEach(p=>{const o=document.createElement("option");o.value=o.textContent=p;$("patch").appendChild(o)});
+  Object.values(d.heroes).sort().forEach(n=>{const o=document.createElement("option");o.value=n;$("hl").appendChild(o)});
+  COLS.forEach(([k,t])=>{const th=document.createElement("th");th.textContent=t;th.onclick=()=>{sort.dir=sort.k===k?-sort.dir:(k==="n"?1:-1);sort.k=k;table()};$("th").appendChild(th)});
+  ["patch","src"].forEach(i=>$(i).onchange=render);
+  $("q").oninput=table;
+  render();
+}
+function cur(){const s=D.stats[$("patch").value];return s&&s[$("src").value]||null}
+function render(){
+  const c=cur();
+  if(!c){$("sum").textContent="Для этого патча и типа матчей данных пока нет.";$("tb").textContent="";$("res").textContent="";}
+  else{$("sum").textContent="Матчей: "+c.matches+". Побед Radiant: "+(100*c.radiant_wins/c.matches).toFixed(1)+"%.";table();draft()}
+  const m=D.model[$("src").value];
+  $("model").textContent=m?("На "+m.test+" новых матчах (всего в базе "+m.n+") драфт даёт точность "+(100*m.accuracy).toFixed(1)+"% при базе "+(100*m.baseline).toFixed(1)+"% (простое «всегда ставить на одну сторону»). Чем ближе к базе, тем меньше драфт сам по себе объясняет исход."):"Пока слишком мало матчей для проверки (нужно хотя бы 500).";
+}
+function table(){
+  const c=cur();if(!c)return;
+  const q=$("q").value.trim().toLowerCase();
+  const rows=Object.entries(c.heroes).map(([id,[g,w]])=>({n:D.heroes[id]||id,g,pr:100*g/(c.matches*10),wr:100*w/g,sw:100*sm(w,g)}))
+    .filter(r=>!q||r.n.toLowerCase().includes(q));
+  rows.sort((a,b)=>(a[sort.k]>b[sort.k]?1:a[sort.k]<b[sort.k]?-1:0)*sort.dir);
+  const tb=$("tb");tb.textContent="";
+  rows.forEach(r=>{const tr=document.createElement("tr");[r.n,r.g,r.pr.toFixed(1),r.wr.toFixed(1),r.sw.toFixed(1)].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tb.appendChild(tr)});
+}
+function draft(){
+  const c=cur(),res=$("res");res.textContent="";
+  if(!c)return;
+  const byName={};for(const[id,n]of Object.entries(D.heroes))byName[n.toLowerCase()]=id;
+  const side=arr=>{let s=0,k=0;arr.forEach(e=>{const id=byName[e.value.trim().toLowerCase()];e.style.borderColor="";if(e.value.trim()&&!id)e.style.borderColor="var(--dir)";if(!id)return;k++;const h=c.heroes[id];const p=h?sm(h[1],h[0]):0.5;s+=Math.log(p/(1-p))});return[s,k]};
+  const[a,ka]=side(ins.slice(0,5)),[b,kb]=side(ins.slice(5));
+  if(!ka||!kb)return;
+  const pa=Math.round(100/(1+Math.exp(-(a-b))));
+  const bar=document.createElement("div");bar.className="score";
+  const x=document.createElement("div");x.style.cssText="width:"+pa+"%;background:var(--rad)";x.textContent="Radiant "+pa+"%";
+  const y=document.createElement("div");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";y.textContent="Dire "+(100-pa)+"%";
+  bar.append(x,y);res.appendChild(bar);
+}
+</script>
+</body>
+</html>
