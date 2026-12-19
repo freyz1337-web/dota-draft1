@@ -30,7 +30,7 @@ def fix_git():
     gitdir = os.path.join(HERE, ".git")
     if os.path.exists(os.path.join(gitdir, "MERGE_HEAD")):
         log("завершаю незаконченное объединение git")
-        if not git("commit", "--no-edit", "-q"):
+        if not git("commit", "-q", "-m", "merge"):
             git("merge", "--abort")
     if os.path.isdir(os.path.join(gitdir, "rebase-merge")) or os.path.isdir(os.path.join(gitdir, "rebase-apply")):
         log("отменяю незаконченное перебазирование git")
