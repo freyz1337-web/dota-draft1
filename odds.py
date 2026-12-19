@@ -135,7 +135,8 @@ def market_prices(odds, mk):
 
 
 def best_of(odds):
-    """Bo по набору рынков: есть рынок на 3-ю карту (167) -> Bo3, только 1-я карта -> Bo1. Bo2 (ничья 1X2) пропускаем."""
+    """Формат серии. Ничья (1X2) -> Bo2, пропускаем. Рынок на 3-ю карту (167) -> Bo3.
+    Иначе сравниваем линии: в Bo3 фаворит на матч заметно сильнее фаворита на карту, в Bo1 они совпадают."""
     mk = set()
     for bk in (odds.get("bookmakerOdds") or {}).values():
         mk |= set((bk.get("markets") or {}).keys())
@@ -143,7 +144,14 @@ def best_of(odds):
         return 2
     if "167" in mk:
         return 3
-    if "163" in mk and "165" not in mk:
+    m, c = market_prices(odds, "match"), market_prices(odds, "map1")
+    if not m or not c:
+        return 0
+    pm = (1 / m["med1"]) / (1 / m["med1"] + 1 / m["med2"])
+    pc = (1 / c["med1"]) / (1 / c["med1"] + 1 / c["med2"])
+    if abs(pm - 0.5) > abs(pc - 0.5) + 0.02:
+        return 3
+    if abs(pm - pc) <= 0.02:
         return 1
     return 0
 
