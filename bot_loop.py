@@ -21,6 +21,22 @@ def log(*a):
     print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
 
 
+os.environ["GIT_EDITOR"] = "true"        # git никогда не открывает текстовый редактор
+os.environ["GIT_MERGE_AUTOEDIT"] = "no"
+
+
+def fix_git():
+    """Чинит типичные зависания git: незавершённое объединение или перебазирование."""
+    gitdir = os.path.join(HERE, ".git")
+    if os.path.exists(os.path.join(gitdir, "MERGE_HEAD")):
+        log("завершаю незаконченное объединение git")
+        if not git("commit", "--no-edit", "-q"):
+            git("merge", "--abort")
+    if os.path.isdir(os.path.join(gitdir, "rebase-merge")) or os.path.isdir(os.path.join(gitdir, "rebase-apply")):
+        log("отменяю незаконченное перебазирование git")
+        git("rebase", "--abort")
+
+
 def git(*args):
     r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
@@ -75,6 +91,8 @@ def main():
     single_instance()
     git("config", "user.name", "live-bot")
     git("config", "user.email", "live-bot@users.noreply.github.com")
+    git("config", "pull.rebase", "true")
+    fix_git()
     git("pull", "--rebase", "-q")
     import live  # импорт после установки токена
     log("Бот запущен. Проверка турнирных матчей раз в минуту. Чтобы остановить, закрой это окно.")
@@ -88,6 +106,7 @@ def main():
             log("ошибка при проверке матчей:")
             traceback.print_exc()
         try:
+            fix_git()
             push_bets()
             if time.time() - last_pull > PULL_EVERY:
                 git("pull", "--rebase", "-q")
