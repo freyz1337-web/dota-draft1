@@ -47,6 +47,7 @@ def save_state(st):
     cutoff = time.time() - 3 * 86400
     st["sent"] = {k: v for k, v in st["sent"].items() if v > cutoff}
     st["msgs"] = {k: v for k, v in st.get("msgs", {}).items() if v["t"] > cutoff}
+    st["why"] = {k: v for k, v in st.get("why", {}).items() if k in st["sent"]}
     json.dump(st, open(STATE_FILE, "w", encoding="utf-8"))
 
 
@@ -395,21 +396,29 @@ def main():
     recent = None
     sent_now = 0
     skipped = 0
+    report = []  # что с каждым матчем — для консоли и /test
     for g in games:
         mid = str(g.get("match_id"))
+        pair = f'{g.get("team_name_radiant")} — {g.get("team_name_dire")}'
         if mid in st["sent"]:
+            report.append(f"{pair}: уже обработан ({st.get('why', {}).get(mid, 'прислан')})")
             continue
         pl = g.get("players") or []
         rad = [p["hero_id"] for p in pl if p.get("team") == 0 and p.get("hero_id")]
         dire = [p["hero_id"] for p in pl if p.get("team") == 1 and p.get("hero_id")]
         if len(rad) != 5 or len(dire) != 5:
+            report.append(f"{pair}: идёт драфт или задержка трансляции, пики ещё не видны")
             continue
         if g.get("game_time", 0) > 25 * 60:  # игра давно идёт (например, бот был выключен) — не спамим старым
             st["sent"][mid] = time.time()
+            st.setdefault("why", {})[mid] = "пропущен: игра уже давно шла"
+            report.append(f"{pair}: пропущен, игра уже давно идёт")
             continue
         on_pm = polymarket.has_match(g.get("team_name_radiant"), g.get("team_name_dire"))
         if on_pm is False:  # матча нет на Polymarket — не присылаем
             st["sent"][mid] = time.time()
+            st.setdefault("why", {})[mid] = "пропущен: не найден на Polymarket"
+            report.append(f"{pair}: пропущен, не найден на Polymarket")
             skipped += 1
             continue
         if recent is None:
@@ -427,6 +436,7 @@ def main():
         res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML", disable_web_page_preview=True)
         if res.get("ok"):
             st["sent"][mid] = time.time()
+            report.append(f"{pair}: прислан сейчас")
             sent_now += 1
             if kills0:
                 mid_tg = res["result"]["message_id"]
@@ -435,9 +445,12 @@ def main():
     if st.pop("test", False):
         pm = polymarket.status() + ". OddiWire: " + oddin.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
-           f"Polymarket {pm}. Отправлено сейчас: {sent_now}, пропущено (нет на Polymarket): {skipped}.")
+           f"Polymarket {pm}.\n\n" + ("\n".join("• " + r for r in report) or "Сейчас нет турнирных матчей.")
+           + "\n\nPolymarket сейчас: " + "; ".join(f"{a} — {b}" for a, b, _ in (polymarket.pairs() or []))[:1500])
     print(time.strftime("%H:%M:%S"), f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, "
           f"пропущено (нет на Polymarket): {skipped}, Polymarket {polymarket.status()}")
+    for r in report:
+        print("   ", r)
     save_bets(b)
     save_state(st)
 
