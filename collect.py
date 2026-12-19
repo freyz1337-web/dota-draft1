@@ -342,7 +342,7 @@ def elo(con, pl, journal_since):
         "min_games": MIN_GAMES,
         "metrics": {"all": metrics(journal), "patches": {k: metrics(v) for k, v in by_patch.items()}},
         "teams": teams,
-        "journal": journal[-400:][::-1],
+        "journal": journal[-2000:][::-1],
         "_ratings": [{"name": N.get(k, str(k)), "names": sorted(NS.get(k, {str(k)})), "rating": v, "games": G[k]}
                      for k, v in R.items() if G[k] >= MIN_GAMES and L[k] >= time.time() - 120 * 86400],
     }

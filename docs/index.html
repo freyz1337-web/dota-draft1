@@ -36,6 +36,10 @@ th.s{cursor:pointer}
 .ok{color:var(--rad);font-weight:600}.no{color:var(--dir);font-weight:600}
 .dim{color:var(--mut)}
 .note{color:var(--mut);font-size:13px}
+.pager{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.pager button{min-width:36px;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
+.pager button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.pager button:disabled{opacity:.4;cursor:default}
 .calc{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .calc select,.calc input{width:100%}
 @media (max-width:560px){.teams,.calc{grid-template-columns:1fr}}
@@ -48,7 +52,6 @@ th.s{cursor:pointer}
 <div class="tabs">
 <button data-t="bets" class="on">Ставки</button>
 <button data-t="journal">Журнал прогнозов</button>
-<button data-t="teams">Рейтинг команд</button>
 <button data-t="heroes">Герои и драфт</button>
 </div>
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
@@ -87,27 +90,6 @@ th.s{cursor:pointer}
 <h2>Последние прогнозы</h2>
 <p class="note" style="margin-top:0">Каждый прогноз посчитан только по матчам, сыгранным до него, как если бы он был сделан перед игрой. Прогноз по одной карте. Звёздочка: у одной из команд мало истории, такой прогноз ненадёжен и в метриках не учитывается.</p>
 <div class="wrap"><table><thead><tr><th class="l">Дата</th><th class="l">Матч</th><th class="l">Фаворит</th><th>Шанс</th><th>Итог</th></tr></thead><tbody id="jl"></tbody></table></div>
-</div>
-</section>
-
-<section id="t-teams" hidden>
-<div class="card">
-<h2>Прогноз и проверка коэффициента</h2>
-<datalist id="tl"></datalist>
-<div class="calc">
-<label style="display:block">Команда 1<input id="ca" list="tl" placeholder="Название команды" autocomplete="off"></label>
-<label style="display:block">Команда 2<input id="cb" list="tl" placeholder="Название команды" autocomplete="off"></label>
-<label style="display:block">Коэффициент на команду 1<input id="oa" inputmode="decimal" placeholder="например 1.85"></label>
-<label style="display:block">Коэффициент на команду 2<input id="ob" inputmode="decimal" placeholder="например 1.95"></label>
-</div>
-<div id="cres"></div>
-<p class="note">Это прогноз на одну карту. Для серии Bo3 шанс фаворита выше, чем на одну карту. Модель не знает о заменах в составе, мотивации и форме за последние дни.</p>
-</div>
-<div class="card">
-<h2>Рейтинг команд (Elo)</h2>
-<input id="tq" placeholder="Поиск команды">
-<div class="wrap"><table><thead><tr><th class="l">#</th><th class="l">Команда</th><th>Рейтинг</th><th>Карт</th><th>Последний матч</th></tr></thead><tbody id="tt"></tbody></table></div>
-<p class="note">Показаны команды, сыгравшие не меньше <span id="mg">10</span> карт и игравшие за последние 60 дней. Разница в 100 очков рейтинга примерно равна 64% шанса на победу на карте.</p>
 </div>
 </section>
 
@@ -155,7 +137,7 @@ const ins=[];
 
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
-  ["bets","journal","teams","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
+  ["bets","journal","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
 });
 ["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=el("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
 
@@ -169,17 +151,13 @@ function init(d){
   ["patch","src"].forEach(i=>$(i).onchange=render);
   $("q").oninput=table;
   render();
-  $("bst").onchange=bets;
+  $("bst").onchange=()=>{pages.bdone=0;bets()};
   fetch("live_bets.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(x=>{LB=x;bets()}).catch(()=>bets());
   if(d.elo){
     $("jpatch").appendChild(new Option("Все патчи","all"));
     Object.keys(d.elo.metrics.patches).sort().reverse().forEach(p=>$("jpatch").appendChild(new Option(p,p)));
-    $("jpatch").onchange=journal;
-    $("mg").textContent=d.elo.min_games;
-    d.elo.teams.forEach(t=>$("tl").appendChild(new Option(t.name)));
-    $("tq").oninput=teams;
-    ["ca","cb","oa","ob"].forEach(i=>$(i).oninput=calc);
-    journal();teams();
+    $("jpatch").onchange=()=>{pages.jl=0;journal()};
+    journal();
   }else{
     $("jk").textContent="Рейтинг команд ещё не посчитан. Он появится после следующего запуска обновления.";
   }
@@ -213,11 +191,32 @@ function bets(){
   const mapn=b=>b.rad+" — "+b.dire+(b.map?", карта "+b.map:"");
   const fill=(id,list,cells)=>{const t=$(id);t.textContent="";list.forEach(b=>t.appendChild(row(cells(b))));if(!list.length)t.appendChild(row([["Пока нет","l dim"]]))};
   fill("bopen",open.slice().reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],["$"+b.stake.toFixed(2)]]);
-  fill("bdone",all.filter(b=>b.result).reverse().slice(0,300),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],
+  paged("bdone",all.filter(b=>b.result).reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],
     [b.result==="void"?"—":(b.strategy==="kills"?b.actual_kills+" фрагов":"победил "+(b.winner==="radiant"?b.rad:b.dire))],
     b.result==="void"?["отмена","dim"]:[(b.profit>0?"+$":"−$")+Math.abs(b.profit).toFixed(2),b.profit>0?"ok":"no"]]);
 }
 const when=t=>new Date(t*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+
+// постраничный вывод таблиц: по 25 строк на странице
+const PAGE=25, pages={};
+function paged(id,list,cells){
+  const t=$(id), n=Math.max(1,Math.ceil(list.length/PAGE));
+  let pg=Math.min(pages[id]||0,n-1);pages[id]=pg;
+  t.textContent="";
+  list.slice(pg*PAGE,(pg+1)*PAGE).forEach(x=>t.appendChild(row(cells(x))));
+  if(!list.length)t.appendChild(row([["Пока нет","l dim"]]));
+  const wrap=t.closest(".wrap");let nav=wrap.nextElementSibling;
+  if(!nav||!nav.classList.contains("pager")){nav=el("div",undefined,"pager");wrap.after(nav)}
+  nav.textContent="";
+  if(n<2)return;
+  const go=i=>{pages[id]=i;paged(id,list,cells);wrap.scrollIntoView({block:"start",behavior:"smooth"})};
+  const btn=(txt,i,on,dis)=>{const b=el("button",txt);if(on)b.className="on";b.disabled=!!dis;b.onclick=()=>go(i);nav.appendChild(b)};
+  btn("‹",pg-1,false,pg===0);
+  const show=new Set([0,n-1,pg-1,pg,pg+1].filter(i=>i>=0&&i<n));
+  let last=-1;[...show].sort((a,b)=>a-b).forEach(i=>{if(i-last>1)nav.appendChild(el("span","…","dim"));btn(String(i+1),i,i===pg);last=i});
+  btn("›",pg+1,false,pg===n-1);
+  nav.appendChild(el("span","всего "+list.length,"dim"));
+}
 
 function journal(){
   const E=D.elo, p=$("jpatch").value, m=p==="all"?E.metrics.all:(E.metrics.patches[p]||{n:0});
@@ -230,38 +229,11 @@ function journal(){
     m.cal.forEach(b=>{const gap=b.real-b.pred;c.appendChild(row([[Math.round(b.lo*100)+"–"+Math.round(b.hi*100)+"%"],[b.n],[pct(b.pred)],[pct(b.real),Math.abs(gap)>0.07&&b.n>=30?"no":""]]))});
   }
   $("jnote").textContent="Учитываются только матчи, где у обеих команд было не меньше "+E.min_games+" карт истории. Угадывать фаворита мало: чтобы ставки окупались, модель должна быть точнее букмекера, а он это тоже умеет.";
-  const l=$("jl");l.textContent="";
-  E.journal.filter(x=>p==="all"||x.patch===p).slice(0,150).forEach(x=>{
+  paged("jl",E.journal.filter(x=>p==="all"||x.patch===p),x=>{
     const fav=x.p>=0.5?x.r:x.d, pf=Math.max(x.p,1-x.p), hit=(x.p>=0.5)===!!x.w;
     const low=Math.min(x.ga,x.gb)<E.min_games;
-    l.appendChild(row([[day(x.t),"l"],[x.r+" — "+x.d,"l"],[fav,"l"],[pct(pf)+(low?" *":""),low?"dim":""],[hit?"угадан":"мимо",hit?"ok":"no"]]));
+    return [[day(x.t),"l"],[x.r+" — "+x.d,"l"],[fav,"l"],[pct(pf)+(low?" *":""),low?"dim":""],[hit?"угадан":"мимо",hit?"ok":"no"]];
   });
-}
-
-function teams(){
-  const q=$("tq").value.trim().toLowerCase(), t=$("tt");t.textContent="";
-  D.elo.teams.forEach((x,i)=>{if(q&&!x.name.toLowerCase().includes(q))return;t.appendChild(row([[i+1,"l"],[x.name,"l"],[x.rating],[x.games],[day(x.last)]]))});
-}
-
-function calc(){
-  const r=$("cres");r.textContent="";
-  const find=n=>D.elo.teams.find(x=>x.name.toLowerCase()===n.trim().toLowerCase());
-  const a=find($("ca").value), b=find($("cb").value);
-  if(!a||!b||a===b)return;
-  const p=1/(1+Math.pow(10,(b.rating-a.rating)/400));
-  const bar=el("div",undefined,"score");
-  const x=el("div",a.name+" "+Math.round(p*100)+"%");x.style.cssText="width:"+(p*100)+"%;background:var(--rad)";
-  const y=el("div",b.name+" "+Math.round((1-p)*100)+"%");y.style.cssText="width:"+((1-p)*100)+"%;background:var(--dir)";
-  bar.append(x,y);r.appendChild(bar);
-  r.appendChild(el("p","Честный коэффициент по модели (без маржи): "+a.name+" "+(1/p).toFixed(2)+", "+b.name+" "+(1/(1-p)).toFixed(2)+"."));
-  const num=v=>{const n=parseFloat(String(v).replace(",","."));return n>1?n:null};
-  const oa=num($("oa").value), ob=num($("ob").value);
-  [[a.name,p,oa],[b.name,1-p,ob]].forEach(([n,pp,o])=>{
-    if(!o)return;
-    const ev=pp*o-1;
-    r.appendChild(el("p",n+": коэффициент "+o+", ожидание по модели "+(ev>=0?"+":"")+(100*ev).toFixed(1)+"% на ставку"+(ev>0.03?" (модель видит перевес, но это не гарантия)":" (по модели ставка не выгодна)"),ev>0.03?"ok":"no"));
-  });
-  if(oa&&ob)r.appendChild(el("p","Маржа букмекера в этой линии: "+(100*(1/oa+1/ob-1)).toFixed(1)+"%.","dim"));
 }
 
 // Оценка героя для выбранного патча и режима: {id: {n, g, wr, pg, pw, pr, est}}

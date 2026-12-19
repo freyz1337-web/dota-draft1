@@ -214,7 +214,6 @@ def message(model, g, rad, dire, map_no):
         side = "больше" if t["pred"] > t["mean"] else "меньше"
         lines.append(f"Время: ~{fmt_minutes(t['pred'])} при среднем {fmt_minutes(t['mean'])} → тотал {side}")
         lines.append(f"   ({e(strength(t['hist']))})")
-    lines.append(f"<i>Патч {e(model.patch)}. Оценка только по героям, без учёта силы команд.</i>")
     return "\n".join(lines)
 
 
