@@ -72,8 +72,7 @@
 "win_ev": 0.03,
 "kills_edge": 4,
 "kills_odds_default": 1.85,
-"reply_minutes": 30,
-"max_real_minutes": 10
+"reply_minutes": 30
 },
-"updated": 1797694328
+"updated": 1797697980
 }
