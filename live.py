@@ -48,6 +48,7 @@ def tg(method, **params):
 def find_chat(st):
     """Привязать бота к первому человеку, который написал ему /start. Чужие чаты игнорируются."""
     upd = tg("getUpdates", offset=st.get("offset", 0), timeout=0).get("result") or []
+    print("новых сообщений боту:", len(upd))
     for u in upd:
         st["offset"] = u["update_id"] + 1
         msg = u.get("message") or {}
@@ -122,6 +123,8 @@ def main():
         print("TELEGRAM_TOKEN не задан — бот не запускается")
         return
     st = load_state()
+    me = tg("getMe").get("result") or {}
+    print("бот:", "@" + str(me.get("username")))
     find_chat(st)
     if not st.get("chat"):
         print("Чат не найден: откройте бота в Telegram и нажмите Start")
