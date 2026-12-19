@@ -57,7 +57,7 @@ th.s{cursor:pointer}
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
 <section id="t-bets">
-<div class="bar"><label>Стратегия <select id="bst"><option value="kills">Тотал фрагов по пикам</option><option value="win">Победа на карте по пикам</option></select></label></div>
+<div class="bar"><label>Стратегия <select id="bst"><option value="kills">Тотал фрагов (линия Parik24)</option><option value="win">Победа на карте (Polymarket)</option></select></label></div>
 <div class="card">
 <h2>Виртуальный банк</h2>
 <div class="kpis" id="bk"></div>
@@ -66,11 +66,11 @@ th.s{cursor:pointer}
 </div>
 <div class="card">
 <h2>Открытые ставки</h2>
-<div class="wrap"><table><thead><tr><th class="l">Время</th><th class="l">Карта</th><th class="l">Ставка</th><th>Прогноз</th><th>Сумма</th></tr></thead><tbody id="bopen"></tbody></table></div>
+<div class="wrap"><table><thead><tr><th class="l">Время</th><th class="l">Карта</th><th class="l">Ставка</th><th>Прогноз</th><th>Кэф</th><th>Сумма</th></tr></thead><tbody id="bopen"></tbody></table></div>
 </div>
 <div class="card">
 <h2>Рассчитанные ставки</h2>
-<div class="wrap"><table><thead><tr><th class="l">Время</th><th class="l">Карта</th><th class="l">Ставка</th><th>Прогноз</th><th>Итог карты</th><th>Результат</th></tr></thead><tbody id="bdone"></tbody></table></div>
+<div class="wrap"><table><thead><tr><th class="l">Время</th><th class="l">Карта</th><th class="l">Ставка</th><th>Прогноз</th><th>Кэф</th><th>Итог карты</th><th>Результат</th></tr></thead><tbody id="bdone"></tbody></table></div>
 </div>
 </section>
 
@@ -184,14 +184,16 @@ function bets(){
     const pl=document.createElementNS(svg.namespaceURI,"polyline");pl.setAttribute("points",pts.map((v,i)=>sx(i)+","+sy(v)).join(" "));pl.setAttribute("fill","none");pl.setAttribute("stroke",acc>=start?"var(--rad)":"var(--dir)");pl.setAttribute("stroke-width","2.5");pl.setAttribute("vector-effect","non-scaling-stroke");svg.appendChild(pl);
     c.appendChild(svg);c.appendChild(el("div","Банк после каждой ставки","note"));
   }
-  $("bnote").textContent="Ставки виртуальные: делаются по готовым пикам, пока игра идёт не дольше "+Math.round((R.max_game_time||600)/60)+" минут. Ставка — "+Math.round((R.stake||0.01)*100)+"% от текущего банка, коэффициент условный "+odds+" (live-коэффициентов у нас нет). "
-    +(st==="kills"?"Тотал фрагов: линия — среднее по патчу, ставим, если прогноз отличается от неё на "+(R.kills_edge||4)+"+ фрага.":"Победа: ставим на команду с лучшим драфтом при перевесе от "+Math.round((R.win_edge||0.54)*100)+"%.");
+  $("bnote").textContent="Ставки виртуальные, по готовым пикам. Ставка — "+Math.round((R.stake||0.01)*100)+"% от текущего банка. "
+    +(st==="kills"?"Тотал фрагов: ставка делается, когда ты присылаешь боту линию и кэф с Parik24, а прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и ставка выгодна. Первые ставки до этого изменения считались по условной линии и кэфу 1.85."
+      :"Победа на карте: коэффициент — живая цена Polymarket в момент окончания драфта. Модель берёт цену рынка, добавляет поправку на драфт и ставит, только если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%. Первые ставки до этого изменения считались по условному кэфу 1.85.");
   const what=b=>b.strategy==="kills"?(b.pick==="over"?"ТБ ":"ТМ ")+b.line:"Победа "+(b.pick==="radiant"?b.rad:b.dire);
   const fc=b=>b.strategy==="kills"?"~"+Math.round(b.pred)+" фрагов":pct(b.p);
+  const oc=b=>[(b.odds||1.85).toFixed(2)+(b.source?"":" *"),b.source?"":"dim"];
   const mapn=b=>b.rad+" — "+b.dire+(b.map?", карта "+b.map:"");
   const fill=(id,list,cells)=>{const t=$(id);t.textContent="";list.forEach(b=>t.appendChild(row(cells(b))));if(!list.length)t.appendChild(row([["Пока нет","l dim"]]))};
-  fill("bopen",open.slice().reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],["$"+b.stake.toFixed(2)]]);
-  paged("bdone",all.filter(b=>b.result).reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],
+  fill("bopen",open.slice().reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],oc(b),["$"+b.stake.toFixed(2)]]);
+  paged("bdone",all.filter(b=>b.result).reverse(),b=>[[when(b.t),"l"],[mapn(b),"l"],[what(b),"l"],[fc(b)],oc(b),
     [b.result==="void"?"—":(b.strategy==="kills"?b.actual_kills+" фрагов":"победил "+(b.winner==="radiant"?b.rad:b.dire))],
     b.result==="void"?["отмена","dim"]:[(b.profit>0?"+$":"−$")+Math.abs(b.profit).toFixed(2),b.profit>0?"ok":"no"]]);
 }
