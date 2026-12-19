@@ -33,14 +33,40 @@ def events():
     if time.time() - _cache["t"] < 60 and _cache["events"] is not None:
         return _cache["events"]
     try:
-        r = S.get(GAMMA + "/events", params={"tag_slug": "dota-2", "closed": "false", "active": "true",
-                                             "limit": 200}, timeout=20)
-        r.raise_for_status()
-        _cache.update(t=time.time(), events=r.json(), error=None)
+        out = []
+        for offset in range(0, 1000, 200):  # постранично, чтобы не потерять свежие события
+            r = S.get(GAMMA + "/events", params={"tag_slug": "dota-2", "closed": "false", "active": "true",
+                                                 "limit": 200, "offset": offset}, timeout=20)
+            r.raise_for_status()
+            page = r.json()
+            out += page
+            if len(page) < 200:
+                break
+        _cache.update(t=time.time(), events=out, error=None)
     except Exception as e:
         _cache.update(t=time.time(), events=[], error=str(e)[:120])
         print("Polymarket недоступен:", e)
     return _cache["events"]
+
+
+def has_match(team_r, team_d):
+    """Есть ли на Polymarket открытый рынок на матч этих двух команд.
+    None — Polymarket недоступен (тогда фильтр не применяем)."""
+    evs = events()
+    if _cache["error"]:
+        return None
+    for e in evs:
+        for m in e.get("markets") or []:
+            if m.get("closed"):
+                continue
+            try:
+                outs = json.loads(m["outcomes"])
+            except Exception:
+                continue
+            if len(outs) == 2 and ((same_team(outs[0], team_r) and same_team(outs[1], team_d)) or
+                                   (same_team(outs[1], team_r) and same_team(outs[0], team_d))):
+                return True
+    return False
 
 
 def book(token):

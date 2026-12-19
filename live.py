@@ -358,6 +358,7 @@ def main():
     games = [g for g in live if g.get("league_id") and g.get("team_name_radiant") and g.get("team_name_dire")]
     recent = None
     sent_now = 0
+    skipped = 0
     for g in games:
         mid = str(g.get("match_id"))
         if mid in st["sent"]:
@@ -369,6 +370,11 @@ def main():
             continue
         if g.get("game_time", 0) > 25 * 60:  # игра давно идёт (например, бот был выключен) — не спамим старым
             st["sent"][mid] = time.time()
+            continue
+        on_pm = polymarket.has_match(g.get("team_name_radiant"), g.get("team_name_dire"))
+        if on_pm is False:  # матча нет на Polymarket — не анализируем
+            st["sent"][mid] = time.time()
+            skipped += 1
             continue
         if recent is None:
             recent = od("/proMatches") or []
@@ -388,9 +394,10 @@ def main():
                                            "dire": g.get("team_name_dire") or "Dire", "pred": kills["pred"]}
                 st["last_msg"] = mid_tg
     if st.pop("test", False):
-        tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}, "
-           f"с готовым драфтом и без сообщения: {sent_now}.")
-    print(f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}")
+        pm = "недоступен" if polymarket._cache.get("error") else "доступен"
+        tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
+           f"Polymarket {pm}. Отправлено сейчас: {sent_now}, пропущено (нет на Polymarket): {skipped}.")
+    print(f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, пропущено (нет на Polymarket): {skipped}")
     save_bets(b)
     save_state(st)
 
