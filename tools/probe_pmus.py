@@ -21,7 +21,7 @@ for path, p in tries:
     j = get(path, **p) or {}
     ev = j.get("events", [])
     print("events:", len(ev), "dota-like:", [e["title"] for e in ev if "dota" in json.dumps(e).lower()][:15])
-    print("series:", sorted({e.get("seriesSlug") for e in ev})[:30])
+    print("series:", sorted({str(e.get("seriesSlug")) for e in ev})[:30])
     d = [e for e in ev if "dota" in (e.get("seriesSlug") or "").lower() or "dota" in (e.get("ticker") or "").lower()]
     if d:
         e = d[0]
