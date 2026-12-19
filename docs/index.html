@@ -36,6 +36,13 @@ th.s{cursor:pointer}
 .ok{color:var(--rad);font-weight:600}.no{color:var(--dir);font-weight:600}
 .dim{color:var(--mut)}
 .note{color:var(--mut);font-size:13px}
+.odds{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:6px}
+.odds div{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.odds input{width:100%}
+@media (max-width:700px){.odds{grid-template-columns:1fr 1fr}}
+.adv{border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-top:10px}
+.adv h3{font-size:15px;margin:0 0 4px}
+.adv p{margin:3px 0}
 .pager{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .pager button{min-width:36px;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
 .pager button.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -103,7 +110,15 @@ th.s{cursor:pointer}
 <h2>Оценка драфта</h2>
 <datalist id="hl"></datalist>
 <div class="teams"><div id="tr"></div><div id="td"></div></div>
+<div class="odds">
+<div><span class="dim">Тотал фрагов</span><input id="o_line" inputmode="decimal" placeholder="Линия, напр. 62.5"></div>
+<div><span class="dim">Кэф ТБ</span><input id="o_over" inputmode="decimal" placeholder="1.89"></div>
+<div><span class="dim">Кэф ТМ</span><input id="o_under" inputmode="decimal" placeholder="1.81"></div>
+<div><span class="dim">П1 — левая команда</span><input id="o_p1" inputmode="decimal" placeholder="1.75"></div>
+<div><span class="dim">П2 — правая команда</span><input id="o_p2" inputmode="decimal" placeholder="2.05"></div>
+</div>
 <div id="res"></div>
+<div id="adv"></div>
 <p class="note">Шанс строится по винрейтам героев в выбранном патче (колонка «Оценка» в таблице) и откалиброван по реальным результатам про-матчей, поэтому обычно близок к 50%: сам по себе драфт решает немного. Тоталы — по тому, насколько игры с этими героями в среднем длиннее или кровавее обычного. Синергии и контрпики не учитываются.</p>
 </div>
 <div class="card"><h2>Насколько драфт вообще что-то предсказывает</h2><div id="model"></div>
@@ -139,7 +154,8 @@ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
   ["bets","journal","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
 });
-["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=el("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
+["o_line","o_over","o_under","o_p1","o_p2"].forEach(i=>$(i).addEventListener("input",draft));
+["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=el("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Левая команда, герой ":"Правая команда, герой ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
 
 fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(init).catch(()=>{$("upd").textContent="Данных ещё нет.";$("empty").hidden=false});
 
@@ -315,8 +331,36 @@ function totalsPred(ids){
   });
   return out;
 }
+// Совет по кэфам букмекера — та же логика, что в Telegram-боте (live.py: judge_kills, judge_win)
+const WIN_EV=0.03, KILLS_EDGE=4;
+const num=v=>{const n=parseFloat(String(v||"").replace(",","."));return isFinite(n)?n:null};
+function advice(pRad,T){
+  const a=$("adv");a.textContent="";
+  const line=num($("o_line").value), oo=num($("o_over").value), ou=num($("o_under").value), o1=num($("o_p1").value), o2=num($("o_p2").value);
+  const box=(title,rows,verdict,ok)=>{const d=el("div",undefined,"adv");d.appendChild(el("h3",title));rows.forEach(r=>d.appendChild(el("p",r)));d.appendChild(el("p",verdict,ok?"ok":"no"));a.appendChild(d)};
+  if(line!=null&&line>=10&&T&&T.kills){
+    const pred=T.kills.pred, dev=pred-line, side=dev>0?"ТБ":"ТМ";
+    const o=dev>0?(oo||ou||1.85):(ou||oo||1.85);
+    const b=((D.draft||{}).totals||{}).kills, buckets=(b&&b.buckets)||[];
+    const h=buckets.find(x=>x.lo<=Math.abs(dev)&&(x.hi==null||Math.abs(dev)<x.hi)), hit=h&&h.hit!=null?h.hit:0.5, ev=hit*o-1;
+    const ok=Math.abs(dev)>=KILLS_EDGE&&ev>0;
+    box("Тотал фрагов",["Линия "+line+", модель ждёт ~"+Math.round(pred)+" фрагов → "+side+" "+line+" (отклонение "+Math.abs(dev).toFixed(1)+")",
+      "Исторически при таком отклонении угадано "+pct(hit)+(h?" из "+h.n+" матчей":"")+", кэф "+o+" → ожидание "+(ev>=0?"+":"")+(ev*100).toFixed(1)+"%"],
+      ok?"✅ Ставить: "+side+" "+line+" по кэфу "+o:(Math.abs(dev)<KILLS_EDGE?"❌ Не ставить: отклонение меньше "+KILLS_EDGE+" фрагов":"❌ Не ставить: при таком кэфе невыгодно"),ok);
+  }
+  if(o1!=null&&o2!=null&&o1>1&&o2>1){
+    const lg=p=>{p=Math.min(Math.max(p,1e-4),1-1e-4);return Math.log(p/(1-p))};
+    const pb=(1/o1)/(1/o1+1/o2), p1=1/(1+Math.exp(-(lg(pb)+lg(pRad))));
+    const ev1=p1*o1-1, ev2=(1-p1)*o2-1, best=ev1>=ev2?["левая команда (П1)",o1,ev1]:["правая команда (П2)",o2,ev2];
+    const ok=best[2]>=WIN_EV, f=v=>(v>=0?"+":"")+(v*100).toFixed(1)+"%";
+    box("Победа на карте",["Букмекер: левая "+pct(pb)+", с поправкой на драфт "+pct(p1),
+      "Ожидание: П1 по "+o1+" → "+f(ev1)+", П2 по "+o2+" → "+f(ev2)],
+      ok?"✅ Ставить: "+best[0]+" по кэфу "+best[1]:"❌ Не ставить: драфт не даёт перевеса над линией букмекера",ok);
+  }
+  if(a.children.length)a.appendChild(el("p","Это подсказка: на сайте ставки не записываются в банк. Банк ведёт бот — по кэфам, которые ты присылаешь ему в Telegram.","note"));
+}
 function draft(){
-  const H=heroData(),res=$("res");res.textContent="";
+  const H=heroData(),res=$("res");res.textContent="";$("adv").textContent="";
   if(!H)return;
   const byName={};for(const[id,n]of Object.entries(D.heroes))byName[n.toLowerCase()]=id;
   const ids=[];
@@ -324,12 +368,12 @@ function draft(){
   const[a,ka]=side(ins.slice(0,5)),[b,kb]=side(ins.slice(5));
   if(!ka||!kb)return;
   const kk=(D.draft&&D.draft.k!=null)?D.draft.k:1;
-  const pa=Math.round(100/(1+Math.exp(-kk*(a-b))));
+  const pRad=1/(1+Math.exp(-kk*(a-b))), pa=Math.round(100*pRad);
   const bar=el("div",undefined,"score");
-  const x=el("div","Radiant "+pa+"%");x.style.cssText="width:"+pa+"%;background:var(--rad)";
-  const y=el("div","Dire "+(100-pa)+"%");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";
+  const x=el("div","Левая "+pa+"%");x.style.cssText="width:"+pa+"%;background:var(--rad)";
+  const y=el("div","Правая "+(100-pa)+"%");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";
   bar.append(x,y);res.appendChild(bar);
-  if(ka<5||kb<5){res.appendChild(el("p","Введено "+ka+" и "+kb+" героев из 5: тоталы считаются, когда указаны все 10.","note"));return}
+  if(ka<5||kb<5){res.appendChild(el("p","Введено "+ka+" и "+kb+" героев из 5: тоталы и советы по кэфам — когда указаны все 10.","note"));return}
   const T=totalsPred(ids);
   const line=(t,label,fmt)=>{const more=t.pred>t.mean;
     const p=el("p");p.append(el("b",label+": ~"+fmt(t.pred)),document.createTextNode(" при среднем по патчу "+fmt(t.mean)+" → склонность к "),el("b","тоталу "+(more?"больше":"меньше"),more?"ok":"no"));
@@ -340,6 +384,7 @@ function draft(){
   if(T.kills)line(T.kills,"Фраги",v=>Math.round(v)+"");
   if(T.dur)line(T.dur,"Время",v=>Math.round(v/60)+" мин");
   if(!T.dur&&!T.kills)res.appendChild(el("p","Для тоталов в этом патче пока мало матчей.","note"));
+  advice(pRad,T);
 }
 </script>
 </body>
