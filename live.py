@@ -269,9 +269,16 @@ def settle(b, chat):
     for x in b["bets"]:
         if x["result"] is None and time.time() - x["t"] > 15 * 60:
             by_match.setdefault(x["match_id"], []).append(x)
+    pro = None
     for mid, bets in list(by_match.items())[:10]:
         m = od(f"/matches/{mid}")
         if not m or m.get("radiant_win") is None or m.get("radiant_score") is None:
+            # запасной источник: список последних про-матчей (там тоже есть победитель и фраги)
+            if pro is None:
+                pro = od("/proMatches") or []
+            m = next((x for x in pro if x.get("match_id") == mid), None)
+        if not m or m.get("radiant_win") is None or m.get("radiant_score") is None:
+            print(f"   ставка {bets[0]['rad']} — {bets[0]['dire']}: OpenDota ещё не выложил результат карты, жду")
             if time.time() - bets[0]["t"] > 8 * 3600:  # результата так и нет — отменяем
                 for x in bets:
                     x.update(result="void", profit=0.0)
