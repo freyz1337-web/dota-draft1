@@ -60,15 +60,43 @@ def ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 
+PATCH_FILE = "patches.json"
+PATCH_RE = re.compile(r"\b(7\.\d{2}[a-z]?)\b")
+
+
+def steam_patches():
+    """Буквенные патчи из официальных новостей Dota 2 в Steam (заголовки вида '7.42a Gameplay Patch')."""
+    found = {}
+    try:
+        r = S.get("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/",
+                  params={"appid": 570, "count": 100, "feeds": "steam_community_announcements"}, timeout=30)
+        for item in r.json()["appnews"]["newsitems"]:
+            title = item.get("title", "")
+            m = PATCH_RE.search(title)
+            if m and re.search(r"patch|gameplay", title, re.I):
+                name = m.group(1)
+                found[name] = min(found.get(name, item["date"]), item["date"])
+    except Exception as e:
+        print("новости Steam недоступны:", e)
+    print("патчи из новостей Steam:", sorted(found))
+    return found
+
+
 def load_patches():
-    raw = get("/constants/patch") or []
-    pl = []
-    for p in raw:
+    """Основные патчи из OpenDota + буквенные из patches.json и новостей Steam."""
+    known = {}
+    if os.path.exists(PATCH_FILE):
+        known = {k: float(v) for k, v in json.load(open(PATCH_FILE, encoding="utf-8")).items()}
+    for p in get("/constants/patch") or []:
         try:
-            pl.append({"name": str(p["name"]), "ts": ts(p["date"])})
+            known.setdefault(str(p["name"]), ts(p["date"]))
         except Exception:
             pass
-    return sorted(pl, key=lambda p: p["ts"])
+    for name, t in steam_patches().items():
+        known.setdefault(name, float(t))
+    with open(PATCH_FILE, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(known.items(), key=lambda x: x[1])), f, ensure_ascii=False, indent=1)
+    return sorted(({"name": k, "ts": v} for k, v in known.items()), key=lambda p: p["ts"])
 
 
 def patch_of(pl, t):
