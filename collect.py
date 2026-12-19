@@ -266,7 +266,7 @@ def elo(con, pl, journal_since):
     rows = con.execute("select match_id, start_time, radiant_win, radiant_team_id, dire_team_id, radiant_name,"
                        " dire_name, league from pro_results where radiant_team_id is not null"
                        " and dire_team_id is not null order by start_time, match_id").fetchall()
-    R, G, N, L = {}, {}, {}, {}
+    R, G, N, L, NS = {}, {}, {}, {}, {}
     journal = []
     for mid, t, rw, a, b, an, bn, lg in rows:
         ra, rb = R.get(a, 1500.0), R.get(b, 1500.0)
@@ -283,8 +283,10 @@ def elo(con, pl, journal_since):
         G[b] = G.get(b, 0) + 1
         if an:
             N[a] = an
+            NS.setdefault(a, set()).add(an)
         if bn:
             N[b] = bn
+            NS.setdefault(b, set()).add(bn)
         L[a] = L[b] = t
     recent = time.time() - 60 * 86400
     teams = sorted(({"name": N.get(k, str(k)), "rating": round(v), "games": G[k], "last": L[k]}
@@ -298,10 +300,12 @@ def elo(con, pl, journal_since):
         "metrics": {"all": metrics(journal), "patches": {k: metrics(v) for k, v in by_patch.items()}},
         "teams": teams,
         "journal": journal[-400:][::-1],
+        "_ratings": [{"name": N.get(k, str(k)), "names": sorted(NS.get(k, {str(k)})), "rating": v, "games": G[k]}
+                     for k, v in R.items() if G[k] >= MIN_GAMES and L[k] >= time.time() - 120 * 86400],
     }
 
 
-def export(con, pl, names, since):
+def export(con, pl, names, since, elo_state=None, bets=None):
     rows = con.execute("select start_time, radiant_win, radiant, dire, source from matches"
                        " where start_time>=? order by start_time", (since,)).fetchall()
     stats = {}
@@ -324,7 +328,8 @@ def export(con, pl, names, since):
         "heroes": names,
         "stats": stats,
         "model": model_check(rows_m),
-        "elo": elo(con, pl, since),
+        "elo": {k: v for k, v in (elo_state or elo(con, pl, since)).items() if not k.startswith("_")},
+        "bets": bets,
     }
 
 
@@ -344,11 +349,21 @@ def main():
             print("ошибка в", fn.__name__, "- продолжаю:", e)
         con.commit()
     names = {str(h["id"]): h["localized_name"] for h in (get("/heroes") or [])}
+    elo_state = elo(con, pl, since)
+    bets = None
+    try:
+        import odds
+        bets = odds.update(con, elo_state["_ratings"])
+    except Exception as e:  # ставки не должны ломать остальное обновление
+        import traceback
+        traceback.print_exc()
+        print("ошибка в ставках - продолжаю:", e)
+    con.commit()
     os.makedirs("docs", exist_ok=True)
     if not names and os.path.exists(OUT):
         names = json.load(open(OUT, encoding="utf-8")).get("heroes", {})
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(export(con, pl, names, since), f, ensure_ascii=False)
+        json.dump(export(con, pl, names, since, elo_state, bets), f, ensure_ascii=False)
     print("готово:", OUT)
 
 

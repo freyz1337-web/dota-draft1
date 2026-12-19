@@ -46,13 +46,41 @@ th.s{cursor:pointer}
 <h1>Dota 2: прогнозы и статистика</h1>
 <p class="sub" id="upd">Загрузка…</p>
 <div class="tabs">
-<button data-t="journal" class="on">Журнал прогнозов</button>
+<button data-t="bets" class="on">Ставки</button>
+<button data-t="journal">Журнал прогнозов</button>
 <button data-t="teams">Рейтинг команд</button>
 <button data-t="heroes">Герои и драфт</button>
 </div>
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
-<section id="t-journal">
+<section id="t-bets">
+<div class="bar"><label>Рынок <select id="bmk"><option value="all">Все ставки</option><option value="match">Победа в матче</option><option value="map1">Победа на 1-й карте</option></select></label></div>
+<div class="card">
+<h2>Виртуальный банк</h2>
+<div class="kpis" id="bk"></div>
+<div id="bchart" style="margin-top:12px"></div>
+<p class="note" id="bnote"></p>
+</div>
+<div class="card">
+<h2>Кто точнее: модель или букмекеры</h2>
+<div id="bcmp"></div>
+</div>
+<div class="card">
+<h2>Открытые ставки</h2>
+<div class="wrap"><table><thead><tr><th class="l">Начало</th><th class="l">Матч</th><th class="l">Рынок</th><th class="l">Ставка на</th><th>Кэф</th><th>Модель</th><th>Ожидание</th></tr></thead><tbody id="bopen"></tbody></table></div>
+</div>
+<div class="card">
+<h2>Рассчитанные ставки</h2>
+<div class="wrap"><table><thead><tr><th class="l">Дата</th><th class="l">Матч</th><th class="l">Рынок</th><th class="l">Ставка на</th><th>Кэф</th><th>Модель</th><th>Итог</th></tr></thead><tbody id="bdone"></tbody></table></div>
+</div>
+<div class="card">
+<h2>Ближайшие матчи (48 часов)</h2>
+<div class="wrap"><table><thead><tr><th class="l">Начало</th><th class="l">Турнир</th><th class="l">Матч</th><th>Шанс на карту (модель)</th></tr></thead><tbody id="bup"></tbody></table></div>
+<p class="note">Решение о ставке принимается примерно за 0–6 часов до начала, когда коэффициенты уже устоялись. Команды, которых нет в рейтинге (мало сыгранных карт или другое название), пропускаются.</p>
+</div>
+</section>
+
+<section id="t-journal" hidden>
 <div class="bar"><label>Патч <select id="jpatch"></select></label></div>
 <div class="card">
 <h2>Насколько точны прогнозы</h2>
@@ -133,7 +161,7 @@ const ins=[];
 
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
-  ["journal","teams","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
+  ["bets","journal","teams","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
 });
 ["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=el("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
 
@@ -147,6 +175,8 @@ function init(d){
   ["patch","src"].forEach(i=>$(i).onchange=render);
   $("q").oninput=table;
   render();
+  if(d.bets){$("bmk").onchange=bets;bets();}
+  else $("bk").textContent="Ставки появятся после следующего запуска обновления.";
   if(d.elo){
     $("jpatch").appendChild(new Option("Все патчи","all"));
     Object.keys(d.elo.metrics.patches).sort().reverse().forEach(p=>$("jpatch").appendChild(new Option(p,p)));
@@ -159,6 +189,42 @@ function init(d){
   }else{
     $("jk").textContent="Рейтинг команд ещё не посчитан. Он появится после следующего запуска обновления.";
   }
+}
+
+const MK={match:"Матч",map1:"1-я карта"};
+const when=t=>new Date(t*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+function bets(){
+  const B=D.bets, mk=$("bmk").value, sm=B.summary[mk]||{};
+  const pick=b=>b.pick===1?b.t1:b.t2, pm=b=>b.pick===1?b.p1:1-b.p1;
+  const k=$("bk");k.textContent="";
+  [[sm.bets||0,"рассчитано ставок"],[sm.bets?pct(sm.won/(sm.bets||1)):"—","выиграно"],[(sm.profit>0?"+":"")+(sm.profit||0).toFixed(2),"прибыль, единиц"],[sm.roi==null?"—":(sm.roi>0?"+":"")+pct(sm.roi),"ROI"],[sm.open||0,"ждут результата"]]
+    .forEach(([v,t])=>{const d=el("div",undefined,"kpi");const b=el("b",String(v));if(t.startsWith("прибыль")||t==="ROI")b.className=sm.profit>0?"ok":sm.profit<0?"no":"";d.append(b,el("span",t));k.appendChild(d)});
+  const all=B.bets.filter(b=>b.pick&&(mk==="all"||b.market===mk));
+  const done=all.filter(b=>b.result).sort((a,b)=>a.t-b.t);
+  // график банка
+  const c=$("bchart");c.textContent="";
+  if(done.length>1){
+    let acc=0;const pts=[0].concat(done.map(b=>acc+=b.profit||0));
+    const W=600,H=140,mn=Math.min(0,...pts),mx=Math.max(0,...pts),sy=v=>H-6-(v-mn)/((mx-mn)||1)*(H-12),sx=i=>i/(pts.length-1)*W;
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("preserveAspectRatio","none");svg.style.cssText="width:100%;height:140px";
+    const z=document.createElementNS(svg.namespaceURI,"line");z.setAttribute("x1",0);z.setAttribute("x2",W);z.setAttribute("y1",sy(0));z.setAttribute("y2",sy(0));z.setAttribute("stroke","var(--bd)");svg.appendChild(z);
+    const pl=document.createElementNS(svg.namespaceURI,"polyline");pl.setAttribute("points",pts.map((v,i)=>sx(i)+","+sy(v)).join(" "));pl.setAttribute("fill","none");pl.setAttribute("stroke",acc>=0?"var(--rad)":"var(--dir)");pl.setAttribute("stroke-width","2.5");pl.setAttribute("vector-effect","non-scaling-stroke");svg.appendChild(pl);
+    c.appendChild(svg);c.appendChild(el("div","Прибыль нарастающим итогом по "+done.length+" ставкам, в единицах ставки","note"));
+  }
+  $("bnote").textContent="Ставка всегда 1 единица. Модель ставит, только если её ожидание выше +"+Math.round(B.edge*100)+"% по медианному коэффициенту среди букмекеров. Реальные деньги не используются."+(B.quota?" Запросов к сервису коэффициентов в этом месяце: "+B.quota.used+" из "+B.quota.limit+".":"");
+  // сравнение с рынком
+  const cm=$("bcmp");cm.textContent="";
+  const keys=mk==="all"?Object.keys(B.compare):[mk].filter(x=>B.compare[x]);
+  if(!keys.length)cm.appendChild(el("p","Пока нет рассчитанных матчей. Сравнение появится, когда пройдут первые матчи с коэффициентами.","note"));
+  keys.forEach(x=>{const v=B.compare[x];const better=v.brier_model<v.brier_market;
+    cm.appendChild(el("p",MK[x]+": "+v.n+" матчей. Ошибка модели (Brier) "+v.brier_model.toFixed(3)+", ошибка букмекеров "+v.brier_market.toFixed(3)+". "+(better?"Модель пока точнее рынка.":"Букмекеры пока точнее модели."),better?"ok":"no"))});
+  cm.appendChild(el("p","Brier — средняя ошибка в вероятностях, меньше лучше. Если букмекеры стабильно точнее, плюс на ставках скорее всего случаен.","note"));
+  const tb=(id,list,last)=>{const t=$(id);t.textContent="";list.forEach(b=>t.appendChild(row([[when(b.t),"l"],[b.t1+" — "+b.t2+(b.bo>1?" (Bo"+b.bo+")":""),"l"],[MK[b.market],"l"],[pick(b),"l"],[(b.price||0).toFixed(2)],[pct(pm(b))],last(b)])));if(!list.length)t.appendChild(row([["Пока нет","l dim"]]))};
+  tb("bopen",all.filter(b=>!b.result).sort((a,b)=>a.t-b.t),b=>["+"+pct(b.ev),"ok"]);
+  tb("bdone",done.slice().reverse().slice(0,200),b=>b.result==="VOID"?["отмена","dim"]:[(b.profit>0?"+":"")+b.profit.toFixed(2),b.profit>0?"ok":"no"]);
+  const u=$("bup");u.textContent="";
+  (B.upcoming||[]).forEach(x=>u.appendChild(row([[when(x.t),"l"],[x.tour,"l dim"],[x.t1+" — "+x.t2,"l"],x.p==null?["нет в рейтинге: "+x.miss.join(", "),"dim"]:[x.t1+" "+pct(x.p)]])));
+  if(!u.children.length)u.appendChild(row([["Нет матчей с известными командами","l dim"]]));
 }
 
 function journal(){
