@@ -1,1 +1,12 @@
-{"bets": []}
+{
+"bets": [],
+"rules": {
+"start_bank": 1000.0,
+"stake": 0.01,
+"odds": 1.85,
+"kills_edge": 4,
+"win_edge": 0.54,
+"max_game_time": 600
+},
+"updated": 1797682703
+}
