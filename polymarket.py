@@ -44,7 +44,7 @@ def events():
                 break
         _cache.update(t=time.time(), events=out, error=None)
     except Exception as e:
-        _cache.update(t=time.time(), events=[], error=str(e)[:120])
+        _cache.update(t=time.time(), events=[], error="с этого компьютера сайт не открывается (в Польше он заблокирован)")
         print("Polymarket недоступен:", e)
     return _cache["events"]
 
