@@ -2,6 +2,7 @@
 chcp 65001 >nul
 set PYTHONIOENCODING=utf-8
 cd /d "%~dp0"
+if not exist bot_loop.py if exist "C:\dota-bot\bot_loop.py" cd /d "C:\dota-bot"
 title Dota Draft bot
 
 where python >nul 2>nul
