@@ -26,12 +26,10 @@ BETS_FILE = "docs/live_bets.json"
 RULES = {
     "start_bank": 1000.0,      # стартовый банк каждой стратегии, $
     "stake": 0.01,             # ставка — 1% от текущего банка
-    "win_ev": 0.03,            # победа: ставим, если ожидание по цене Polymarket +3% и выше
-    "max_spread": 0.15,        # победа: не ставим, если разница цен покупки и продажи больше 15 центов
+    "win_ev": 0.03,            # победа: ставим, если ожидание по твоим кэфам П1/П2 от +3%
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
-    "reply_minutes": 30,       # линию на тотал можно прислать в течение 30 минут после драфта
-    "max_game_time": 600,      # ставку на победу делаем, только если игра идёт не дольше 10 минут
+    "reply_minutes": 30,       # кэфы можно прислать в течение 30 минут после драфта
 }
 
 
@@ -134,97 +132,114 @@ def logit(p):
     return math.log(p / (1 - p))
 
 
-def place_bets(b, model, g, rad, dire, map_no):
-    """Ставка на победу на карте по живой цене Polymarket. Возвращает строки для сообщения."""
-    rn, dn = g.get("team_name_radiant") or "Radiant", g.get("team_name_dire") or "Dire"
-    e = html.escape
-    lines = []
-    if g.get("game_time", 0) > RULES["max_game_time"]:
-        return [f"Победа: ставки нет, игра идёт уже {g['game_time'] // 60} мин."]
-    q = polymarket.quote(rn, dn, map_no)
-    if "error" in q:
-        return [f"Победа: ставки нет — {e(q['error'])}."]
-    r, d = q["r"], q["d"]
-    # цена рынка на Radiant: середина между покупкой и продажей
-    mid_r = (r["ask"] + r["bid"]) / 2 if r.get("bid") is not None else (r["ask"] + 1 - d["ask"]) / 2
-    p_draft = model.win_prob(rad, dire)
-    p_r = 1 / (1 + math.exp(-(logit(mid_r) + logit(p_draft))))  # цена рынка + поправка на драфт
-    lines.append(f"Polymarket: {e(rn)} {r['ask'] * 100:.0f}¢ (кэф {1 / r['ask']:.2f}), {e(dn)} {d['ask'] * 100:.0f}¢ (кэф {1 / d['ask']:.2f})")
-    lines.append(f"С поправкой на драфт: {e(rn)} {pct(p_r)}, {e(dn)} {pct(1 - p_r)}")
-    spread = max(r["ask"] - (r.get("bid") or 0), d["ask"] - (d.get("bid") or 0))
-    ev_r, ev_d = p_r / r["ask"] - 1, (1 - p_r) / d["ask"] - 1
-    pick, ask, ev = ("radiant", r["ask"], ev_r) if ev_r >= ev_d else ("dire", d["ask"], ev_d)
-    if spread > RULES["max_spread"]:
-        lines.append("Победа: ставки нет — на рынке слишком мало денег (большой разрыв цен).")
-    elif ev < RULES["win_ev"]:
-        lines.append(f"Победа: ставки нет — выгоды нет (лучшее ожидание {ev * 100:+.1f}%).")
-    else:
-        odds = round(1 / ask, 2)
-        stake = round(bank(b, "win") * RULES["stake"], 2)
-        b["bets"].append({"id": f"{g['match_id']}-win", "match_id": g["match_id"], "t": int(time.time()),
-                          "rad": rn, "dire": dn, "map": map_no, "patch": model.patch, "game_time": g.get("game_time", 0),
-                          "strategy": "win", "pick": pick, "p": round(p_r if pick == "radiant" else 1 - p_r, 4),
-                          "odds": odds, "source": "Polymarket", "market": q.get("slug"),
-                          "stake": stake, "result": None, "profit": None})
-        lines.append(f"🎯 Ставка: победа {e(rn if pick == 'radiant' else dn)} на карте, кэф {odds} (Polymarket), "
-                     f"ожидание {ev * 100:+.1f}%, ${stake:.2f}")
-    return lines
-
-
-def handle_line(b, st, model, msg):
-    """Пользователь прислал линию тотала с Parik24: «57.5 1.83 1.95» (линия, кэф ТБ, кэф ТМ)."""
-    nums = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", msg.get("text") or "")]
+def parse_reply(text):
+    """«62.5 1.89 1.81 1.75 2.05» → тотал, ТБ, ТМ, П1, П2. «п 1.75 2.05» → только победа."""
+    t = (text or "").strip().lower()
+    nums = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?", t)]
+    win_only = bool(re.match(r"^(п|p|п1|p1)\b", t))
+    if win_only:
+        nums = [x for x in nums if not (x == 1 and t.startswith(("п1", "p1")))]
+        return {"win": nums[:2]} if len(nums) >= 2 else None
     if not nums or not 10 <= nums[0] <= 150:
-        return ("Не понял. Пришли линию тотала фрагов и кэфы ответом на сообщение с драфтом, например:\n"
-                "<code>57.5 1.83 1.95</code> — линия, кэф на ТБ, кэф на ТМ.")
-    line, odds = nums[0], [x for x in nums[1:] if 1.01 <= x <= 20]
-    msgs = st.get("msgs", {})
-    rid = str((msg.get("reply_to_message") or {}).get("message_id", ""))
-    target = msgs.get(rid) or (msgs.get(str(st.get("last_msg"))) if not rid else None)
-    if not target:
-        return "Не нашёл, к какой карте это относится. Ответь (Reply) прямо на сообщение с драфтом."
-    if time.time() - target["t"] > RULES["reply_minutes"] * 60:
-        return f"Слишком поздно: с драфта прошло больше {RULES['reply_minutes']} минут, ставку не делаю."
+        return None
+    out = {"line": nums[0], "kills_odds": nums[1:3]}
+    if len(nums) >= 5:
+        out["win"] = nums[3:5]
+    elif len(nums) == 4:
+        return None
+    return out
+
+
+def make_bet(b, target, model, strategy, **kw):
+    old = next((x for x in b["bets"] if x["match_id"] == target["match_id"] and x["strategy"] == strategy), None)
+    if old and old.get("result"):
+        return None
+    if old:
+        b["bets"].remove(old)
+    stake = round(bank(b, strategy) * RULES["stake"], 2)
+    b["bets"].append(dict({"id": f"{target['match_id']}-{strategy}", "match_id": target["match_id"], "t": int(time.time()),
+                           "rad": target["rad"], "dire": target["dire"], "map": target.get("map"), "patch": model.patch,
+                           "strategy": strategy, "source": "Parik24", "stake": stake, "result": None, "profit": None}, **kw))
+    return stake
+
+
+def judge_kills(b, target, model, line, odds):
     pred = target["pred"]
     dev = pred - line
     side = "over" if dev > 0 else "under"
-    if len(odds) >= 2:
-        o = odds[0] if side == "over" else odds[1]
-    elif odds:
-        o = odds[0]
-    else:
-        o = RULES["kills_odds_default"]
+    o = (odds[0] if side == "over" else odds[1]) if len(odds) >= 2 else (odds[0] if odds else RULES["kills_odds_default"])
     tot = (model.data.get("draft") or {}).get("totals", {}).get("kills", {})
     hist = next((x for x in tot.get("buckets", []) if x["lo"] <= abs(dev) and (x["hi"] is None or abs(dev) < x["hi"])), None)
     hit = hist["hit"] if hist and hist.get("hit") is not None else 0.5
     ev = hit * o - 1
     name = "ТБ" if side == "over" else "ТМ"
-    head = f"<b>{html.escape(target['rad'])} — {html.escape(target['dire'])}</b>" + (f", карта {target['map']}" if target.get("map") else "")
-    out = [head, f"Твоя линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
+    out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
            f"Исторически при таком отклонении угадано {hit * 100:.0f}%" + (f" из {hist['n']} матчей" if hist else "")
            + f", кэф {o} → ожидание {ev * 100:+.1f}%"]
-    if target.get("demo"):
-        verdict = (f"✅ <b>Ставить: {name} {line}</b>" if abs(dev) >= RULES["kills_edge"] and ev > 0
-                   else "❌ Не ставить" + (": сигнал слабый" if abs(dev) < RULES["kills_edge"] else ": кэф невыгодный"))
-        out.append(verdict + "\n🧪 Это пример — ставка не записана. В настоящем матче бот сделает виртуальную ставку и покажет её на сайте.")
-        return "\n".join(out)
-    if abs(dev) >= RULES["kills_edge"] and ev > 0:
-        old = next((x for x in b["bets"] if x["match_id"] == target["match_id"] and x["strategy"] == "kills"), None)
-        if old and old.get("result"):
-            out.append("По этой карте ставка уже рассчитана.")
-            return "\n".join(out)
-        if old:
-            b["bets"].remove(old)
-        stake = round(bank(b, "kills") * RULES["stake"], 2)
-        b["bets"].append({"id": f"{target['match_id']}-kills", "match_id": target["match_id"], "t": int(time.time()),
-                          "rad": target["rad"], "dire": target["dire"], "map": target.get("map"), "patch": model.patch,
-                          "strategy": "kills", "pick": side, "line": line, "pred": round(pred, 1), "odds": o,
-                          "source": "линия Parik24", "stake": stake, "result": None, "profit": None})
-        out.append(f"✅ <b>Ставить: {name} {line}</b>. Виртуальная ставка ${stake:.2f} по кэфу {o}.")
-    elif abs(dev) < RULES["kills_edge"]:
-        out.append(f"❌ Не ставить: отклонение меньше {RULES['kills_edge']} фрагов, сигнал слабый.")
+    if abs(dev) < RULES["kills_edge"]:
+        out.append(f"❌ Не ставить: отклонение меньше {RULES['kills_edge']} фрагов.")
+    elif ev <= 0:
+        out.append("❌ Не ставить: при таком кэфе невыгодно.")
+    elif target.get("demo"):
+        out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}")
     else:
-        out.append("❌ Не ставить: при таком кэфе ставка невыгодна.")
+        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o)
+        out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
+                   else "По этой карте ставка на тотал уже рассчитана.")
+    return out
+
+
+def judge_win(b, target, model, o1, o2):
+    """Кэфы букмекера уже учитывают силу команд; модель добавляет к ним поправку на драфт."""
+    e = html.escape
+    p1_book = (1 / o1) / (1 / o1 + 1 / o2)                      # шанс первой команды по букмекеру, без маржи
+    p_draft = target.get("p_draft", 0.5)
+    p1 = 1 / (1 + math.exp(-(logit(p1_book) + logit(p_draft))))  # + поправка на драфт
+    ev1, ev2 = p1 * o1 - 1, (1 - p1) * o2 - 1
+    out = [f"<b>Победа:</b> букмекер {e(target['rad'])} {pct(p1_book)}, с поправкой на драфт {pct(p1)}",
+           f"Ожидание: {e(target['rad'])} по {o1} → {ev1 * 100:+.1f}%, {e(target['dire'])} по {o2} → {ev2 * 100:+.1f}%"]
+    pick, o, ev = ("radiant", o1, ev1) if ev1 >= ev2 else ("dire", o2, ev2)
+    team = target["rad"] if pick == "radiant" else target["dire"]
+    if ev < RULES["win_ev"]:
+        out.append("❌ Не ставить: драфт не даёт перевеса над линией букмекера.")
+    elif target.get("demo"):
+        out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}")
+    else:
+        stake = make_bet(b, target, model, "win", pick=pick, odds=o, p=round(p1 if pick == "radiant" else 1 - p1, 4))
+        out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
+                   else "По этой карте ставка на победу уже рассчитана.")
+    return out
+
+
+HELP = ("Ответь (Reply) на сообщение с драфтом кэфами с Parik24:\n"
+        "<code>62.5 1.89 1.81 1.75 2.05</code> — тотал, ТБ, ТМ, П1, П2\n"
+        "<code>62.5 1.89 1.81</code> — только тотал\n"
+        "<code>п 1.75 2.05</code> — только победа\n"
+        "П1 — первая команда в сообщении бота, П2 — вторая.")
+
+
+def handle_reply(b, st, model, msg):
+    req = parse_reply(msg.get("text"))
+    if not req:
+        return "Не понял.\n" + HELP
+    msgs = st.get("msgs", {})
+    rid = str((msg.get("reply_to_message") or {}).get("message_id", ""))
+    target = msgs.get(rid) or (msgs.get(str(st.get("last_msg"))) if not rid else None)
+    if not target:
+        return "Не нашёл, к какой карте это относится. Ответь (Reply) прямо на сообщение с драфтом."
+    if time.time() - target["t"] > RULES["reply_minutes"] * 60 and not target.get("demo"):
+        return f"Слишком поздно: с драфта прошло больше {RULES['reply_minutes']} минут, ставку не делаю."
+    out = [f"<b>{html.escape(target['rad'])} — {html.escape(target['dire'])}</b>" + (f", карта {target['map']}" if target.get("map") else "")]
+    if "line" in req:
+        out += [""] + judge_kills(b, target, model, req["line"], [x for x in req["kills_odds"] if 1.01 <= x <= 20])
+    if req.get("win"):
+        o1, o2 = req["win"]
+        if 1.01 <= o1 <= 50 and 1.01 <= o2 <= 50:
+            out += [""] + judge_win(b, target, model, o1, o2)
+        else:
+            out += ["", "Кэфы на победу странные, пропускаю."]
+    if target.get("demo"):
+        out += ["", "🧪 Это пример — ставки не записаны."]
     return "\n".join(out)
 
 
@@ -284,17 +299,20 @@ def message(model, g, rad, dire, map_no):
         side = "больше" if t["pred"] > t["mean"] else "меньше"
         lines.append(f"<b>Фраги: ~{t['pred']:.0f}</b> при среднем {t['mean']:.0f} → тотал <b>{side}</b>")
         lines.append(f"   ({e(strength(t['hist']))})")
-        lines.append("   Пришли ответом линию и кэфы с Parik24, например <code>57.5 1.83 1.95</code> (линия, ТБ, ТМ) — скажу, выгодно ли.")
+
     if tot.get("dur"):
         t = tot["dur"]
         side = "больше" if t["pred"] > t["mean"] else "меньше"
         lines.append(f"Время: ~{fmt_minutes(t['pred'])} при среднем {fmt_minutes(t['mean'])} → тотал {side}")
         lines.append(f"   ({e(strength(t['hist']))})")
+    lines.append("")
+    lines.append(f"👉 Ответь кэфами с Parik24: <code>тотал ТБ ТМ П1 П2</code>, например <code>62.5 1.89 1.81 1.75 2.05</code>"
+                 f"\n   П1 — {e(rn)}, П2 — {e(dn)}")
     return "\n".join(lines)
 
 
 def demo(st, model):
-    """/demo — пример сообщения с драфтом и ценами (ставки не записываются)."""
+    """/demo — пример сообщения (ставки не записываются)."""
     import random
     rnd = random.Random(7)
     heroes = [int(k) for k in model.names]
@@ -307,24 +325,12 @@ def demo(st, model):
     hs = best or rnd.sample(heroes, 10)
     g = {"match_id": 0, "team_name_radiant": "Team Spirit", "team_name_dire": "Team Liquid", "game_time": 60}
     text = "🧪 <b>ПРИМЕР</b> (не настоящий матч, ставки не записываются)\n\n" + message(model, g, hs[:5], hs[5:], 2)
-    p_draft = model.win_prob(hs[:5], hs[5:])
-    ask_r, ask_d = 0.47, 0.55
-    p_r = 1 / (1 + math.exp(-(logit((ask_r - 0.01 + 1 - ask_d + 0.01) / 2) + logit(p_draft))))
-    ev_r, ev_d = p_r / ask_r - 1, (1 - p_r) / ask_d - 1
-    text += (f"\n\nPolymarket: Team Spirit {ask_r * 100:.0f}¢ (кэф {1 / ask_r:.2f}), Team Liquid {ask_d * 100:.0f}¢ (кэф {1 / ask_d:.2f})"
-             f"\nС поправкой на драфт: Team Spirit {pct(p_r)}, Team Liquid {pct(1 - p_r)}")
-    pick, ev, o = ("Team Spirit", ev_r, 1 / ask_r) if ev_r >= ev_d else ("Team Liquid", ev_d, 1 / ask_d)
-    if ev >= RULES["win_ev"]:
-        text += f"\n🎯 Ставка: победа {pick} на карте, кэф {o:.2f} (Polymarket), ожидание {ev * 100:+.1f}%, $10.00"
-    else:
-        text += f"\nПобеда: ставки нет — выгоды нет (лучшее ожидание {ev * 100:+.1f}%)."
-    text += ("\n\n👉 <b>Попробуй:</b> нажми на это сообщение → «Ответить» и напиши линию и кэфы, например "
-             "<code>57.5 1.83 1.95</code>")
     res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML")
     kills = model.totals(hs).get("kills")
     if res.get("ok") and kills:
         st["msgs"][str(res["result"]["message_id"])] = {"match_id": 0, "t": int(time.time()), "map": 2, "demo": True,
-                                                         "rad": "Team Spirit", "dire": "Team Liquid", "pred": kills["pred"]}
+                                                         "rad": "Team Spirit", "dire": "Team Liquid", "pred": kills["pred"],
+                                                         "p_draft": model.win_prob(hs[:5], hs[5:])}
 
 
 def main():
@@ -351,7 +357,7 @@ def main():
         elif text.startswith("/"):
             continue
         else:
-            tg("sendMessage", chat_id=st["chat"], text=handle_line(b, st, model, msg), parse_mode="HTML",
+            tg("sendMessage", chat_id=st["chat"], text=handle_reply(b, st, model, msg), parse_mode="HTML",
                reply_to_message_id=msg.get("message_id"))
     settle(b, st["chat"])
     live = od("/live") or []
@@ -372,7 +378,13 @@ def main():
             st["sent"][mid] = time.time()
             continue
         on_pm = polymarket.has_match(g.get("team_name_radiant"), g.get("team_name_dire"))
-        if on_pm is False:  # матча нет на Polymarket — не анализируем
+        if on_pm is None:  # Polymarket недоступен — не знаем, есть ли матч; предупреждаем раз в 3 часа
+            if time.time() - st.get("pm_warned", 0) > 3 * 3600:
+                tg("sendMessage", chat_id=st["chat"], text="⚠️ Не могу получить список матчей с Polymarket — "
+                   "пока он недоступен, матчи не присылаю. Проверю снова через несколько минут.")
+                st["pm_warned"] = time.time()
+            continue
+        if on_pm is False:  # матча нет на Polymarket — не присылаем
             st["sent"][mid] = time.time()
             skipped += 1
             continue
@@ -380,8 +392,6 @@ def main():
             recent = od("/proMatches") or []
         map_no = map_number(g.get("series_id"), g.get("match_id"), recent)
         text = message(model, g, rad, dire, map_no)
-        if not any(x["match_id"] == g["match_id"] for x in b["bets"]):
-            text += "\n\n" + "\n".join(place_bets(b, model, g, rad, dire, map_no))
         res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML", disable_web_page_preview=True)
         if res.get("ok"):
             st["sent"][mid] = time.time()
@@ -391,10 +401,11 @@ def main():
                 mid_tg = res["result"]["message_id"]
                 st["msgs"][str(mid_tg)] = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
                                            "rad": g.get("team_name_radiant") or "Radiant",
-                                           "dire": g.get("team_name_dire") or "Dire", "pred": kills["pred"]}
+                                           "dire": g.get("team_name_dire") or "Dire", "pred": kills["pred"],
+                                           "p_draft": model.win_prob(rad, dire)}
                 st["last_msg"] = mid_tg
     if st.pop("test", False):
-        pm = "недоступен" if polymarket._cache.get("error") else "доступен"
+        pm = polymarket.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
            f"Polymarket {pm}. Отправлено сейчас: {sent_now}, пропущено (нет на Polymarket): {skipped}.")
     print(f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, пропущено (нет на Polymarket): {skipped}")

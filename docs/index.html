@@ -57,7 +57,7 @@ th.s{cursor:pointer}
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
 <section id="t-bets">
-<div class="bar"><label>Стратегия <select id="bst"><option value="kills">Тотал фрагов (линия Parik24)</option><option value="win">Победа на карте (Polymarket)</option></select></label></div>
+<div class="bar"><label>Стратегия <select id="bst"><option value="kills">Тотал фрагов (Parik24)</option><option value="win">Победа на карте (Parik24)</option></select></label></div>
 <div class="card">
 <h2>Виртуальный банк</h2>
 <div class="kpis" id="bk"></div>
@@ -184,9 +184,10 @@ function bets(){
     const pl=document.createElementNS(svg.namespaceURI,"polyline");pl.setAttribute("points",pts.map((v,i)=>sx(i)+","+sy(v)).join(" "));pl.setAttribute("fill","none");pl.setAttribute("stroke",acc>=start?"var(--rad)":"var(--dir)");pl.setAttribute("stroke-width","2.5");pl.setAttribute("vector-effect","non-scaling-stroke");svg.appendChild(pl);
     c.appendChild(svg);c.appendChild(el("div","Банк после каждой ставки","note"));
   }
-  $("bnote").textContent="Ставки виртуальные, по готовым пикам. Ставка — "+Math.round((R.stake||0.01)*100)+"% от текущего банка. "
-    +(st==="kills"?"Тотал фрагов: ставка делается, когда ты присылаешь боту линию и кэф с Parik24, а прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и ставка выгодна. Первые ставки до этого изменения считались по условной линии и кэфу 1.85."
-      :"Победа на карте: коэффициент — живая цена Polymarket в момент окончания драфта. Модель берёт цену рынка, добавляет поправку на драфт и ставит, только если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%. Первые ставки до этого изменения считались по условному кэфу 1.85.");
+  $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы и линии — с Parik24: ты присылаешь их боту ответом на сообщение с драфтом. Ставка — "+Math.round((R.stake||0.01)*100)+"% от текущего банка. "
+    +(st==="kills"?"Тотал фрагов: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при твоём кэфе это выгодно."
+      :"Победа на карте: модель берёт шанс из кэфов букмекера (они учитывают силу команд), добавляет поправку на драфт и ставит, если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%.")
+    +" Звёздочкой отмечены первые ставки, сделанные по условному кэфу 1.85.";
   const what=b=>b.strategy==="kills"?(b.pick==="over"?"ТБ ":"ТМ ")+b.line:"Победа "+(b.pick==="radiant"?b.rad:b.dire);
   const fc=b=>b.strategy==="kills"?"~"+Math.round(b.pred)+" фрагов":pct(b.p);
   const oc=b=>[(b.odds||1.85).toFixed(2)+(b.source?"":" *"),b.source?"":"dim"];

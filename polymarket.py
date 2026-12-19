@@ -1,6 +1,9 @@
-"""Живые цены Polymarket на победу на конкретной карте Dota 2 (рынки «Game N Winner»).
+"""Список матчей Dota 2, которые есть на Polymarket.
 
-Только чтение цен через открытый API, без ключа. Ничего не покупается.
+Бот присылает только такие матчи. Источники:
+  • Polymarket US (gateway.polymarket.us) — открывается из Польши;
+  • Polymarket (gamma-api.polymarket.com) — если доступен (в Польше обычно заблокирован).
+Только чтение публичных данных, ничего не покупается.
 """
 import json
 import re
@@ -9,10 +12,11 @@ import unicodedata
 
 import requests
 
-GAMMA = "https://gamma-api.polymarket.com"
-CLOB = "https://clob.polymarket.com"
+US = "https://gateway.polymarket.us"
+COM = "https://gamma-api.polymarket.com"
+DOTA_SERIES_US = 64  # серия «dota-2» в Polymarket US
 S = requests.Session()
-_cache = {"t": 0, "events": None, "error": None}
+_cache = {"t": 0, "pairs": None, "sources": [], "errors": {}, "down_until": {}}
 
 
 def norm(name):
@@ -28,93 +32,74 @@ def same_team(a, b):
     return na == nb or na in nb or nb in na
 
 
-def events():
-    """Открытые события Dota 2 (кэш на минуту)."""
-    if time.time() - _cache["t"] < 60 and _cache["events"] is not None:
-        return _cache["events"]
-    try:
-        out = []
-        for offset in range(0, 1000, 200):  # постранично, чтобы не потерять свежие события
-            r = S.get(GAMMA + "/events", params={"tag_slug": "dota-2", "closed": "false", "active": "true",
-                                                 "limit": 200, "offset": offset}, timeout=20)
-            r.raise_for_status()
-            page = r.json()
-            out += page
-            if len(page) < 200:
-                break
-        _cache.update(t=time.time(), events=out, error=None)
-    except Exception as e:
-        _cache.update(t=time.time(), events=[], error="с этого компьютера сайт не открывается (в Польше он заблокирован)")
-        print("Polymarket недоступен:", e)
-    return _cache["events"]
-
-
-def has_match(team_r, team_d):
-    """Есть ли на Polymarket открытый рынок на матч этих двух команд.
-    None — Polymarket недоступен (тогда фильтр не применяем)."""
-    evs = events()
-    if _cache["error"]:
-        return None
-    for e in evs:
+def _us_pairs():
+    r = S.get(US + "/v1/events", params={"seriesId": DOTA_SERIES_US, "active": "true", "closed": "false", "limit": 200},
+              timeout=15)
+    r.raise_for_status()
+    pairs = []
+    for e in r.json().get("events", []):
         for m in e.get("markets") or []:
             if m.get("closed"):
                 continue
-            try:
-                outs = json.loads(m["outcomes"])
-            except Exception:
-                continue
-            if len(outs) == 2 and ((same_team(outs[0], team_r) and same_team(outs[1], team_d)) or
-                                   (same_team(outs[1], team_r) and same_team(outs[0], team_d))):
-                return True
-    return False
+            sides = [s.get("description") or (s.get("team") or {}).get("name") for s in m.get("marketSides") or []]
+            if len(sides) == 2 and all(sides):
+                pairs.append((sides[0], sides[1], e.get("title")))
+    return pairs
 
 
-def book(token):
-    """Лучшая цена покупки (ask), продажи (bid) и объём на лучшей цене покупки."""
-    try:
-        r = S.get(CLOB + "/book", params={"token_id": token}, timeout=20)
-        if r.status_code != 200:
-            return None
-        j = r.json()
-    except Exception:
+def _com_pairs():
+    pairs = []
+    for offset in range(0, 1000, 200):
+        r = S.get(COM + "/events", params={"tag_slug": "dota-2", "closed": "false", "active": "true",
+                                           "limit": 200, "offset": offset}, timeout=8)
+        r.raise_for_status()
+        page = r.json()
+        for e in page:
+            for m in e.get("markets") or []:
+                if m.get("closed"):
+                    continue
+                try:
+                    outs = json.loads(m["outcomes"])
+                except Exception:
+                    continue
+                if len(outs) == 2:
+                    pairs.append((outs[0], outs[1], e.get("title")))
+        if len(page) < 200:
+            break
+    return pairs
+
+
+def pairs():
+    """Пары команд из открытых рынков Dota 2 (кэш на 2 минуты). None — ни один источник не ответил."""
+    now = time.time()
+    if now - _cache["t"] < 120 and _cache["pairs"] is not None:
+        return _cache["pairs"]
+    out, ok = [], []
+    for name, fn in (("Polymarket US", _us_pairs), ("Polymarket", _com_pairs)):
+        if _cache["down_until"].get(name, 0) > now:
+            continue
+        try:
+            out += fn()
+            ok.append(name)
+            _cache["errors"].pop(name, None)
+        except Exception as e:
+            _cache["errors"][name] = str(e)[:100]
+            _cache["down_until"][name] = now + 30 * 60  # недоступный источник не дёргаем полчаса
+            print(f"{name} недоступен:", e)
+    _cache.update(t=now, pairs=out if ok else None, sources=ok)
+    return _cache["pairs"]
+
+
+def has_match(team_r, team_d):
+    """True/False — есть ли матч на Polymarket; None — Polymarket недоступен."""
+    ps = pairs()
+    if ps is None:
         return None
-    asks = [(float(a["price"]), float(a["size"])) for a in j.get("asks") or []]
-    bids = [(float(b["price"]), float(b["size"])) for b in j.get("bids") or []]
-    if not asks:
-        return None
-    ask, size = min(asks)
-    bid = max(bids)[0] if bids else None
-    return {"ask": ask, "ask_size": size, "bid": bid}
+    return any((same_team(a, team_r) and same_team(b, team_d)) or (same_team(b, team_r) and same_team(a, team_d))
+               for a, b, _ in ps)
 
 
-def quote(team_r, team_d, map_no):
-    """Цены на победу Radiant/Dire на карте map_no. Возвращает dict или {"error": причина}."""
-    if not map_no:
-        return {"error": "не удалось определить номер карты"}
-    evs = events()
-    if _cache["error"]:
-        return {"error": "Polymarket недоступен: " + _cache["error"]}
-    title = f"Game {map_no} Winner"
-    for e in evs:
-        for m in e.get("markets") or []:
-            if m.get("closed") or not m.get("acceptingOrders") or m.get("groupItemTitle") != title:
-                continue
-            try:
-                outs = json.loads(m["outcomes"])
-                toks = json.loads(m["clobTokenIds"])
-            except Exception:
-                continue
-            if len(outs) != 2:
-                continue
-            if same_team(outs[0], team_r) and same_team(outs[1], team_d):
-                ir, idd = 0, 1
-            elif same_team(outs[1], team_r) and same_team(outs[0], team_d):
-                ir, idd = 1, 0
-            else:
-                continue
-            br, bd = book(toks[ir]), book(toks[idd])
-            if not br or not bd:
-                return {"error": "на Polymarket нет предложений по этой карте"}
-            return {"slug": m.get("slug"), "question": m.get("question"),
-                    "r": br, "d": bd}
-    return {"error": "на Polymarket нет рынка на эту карту"}
+def status():
+    if _cache["pairs"] is None:
+        return "недоступен"
+    return f"доступен ({', '.join(_cache['sources'])}), матчей Dota 2 на рынке: {len({(a, b) for a, b, _ in _cache['pairs']})}"
