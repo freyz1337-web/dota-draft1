@@ -348,29 +348,114 @@ def elo(con, pl, journal_since):
     }
 
 
+K_SMOOTH = 30  # то же сглаживание, что на сайте и в боте (draft_model.py)
+
+
+def draft_fit(stats, rows):
+    """Калибровка оценки драфта и тоталов по про-матчам. Каждый матч оценивается без него самого (leave-one-out)."""
+    import math
+    K = K_SMOOTH
+    win_x, win_y = [], []
+    tot = {"dur": ([], []), "kills": ([], [])}
+    for patch, rw, rad, dire, src, dur, kills in rows:
+        if src != "pro":
+            continue
+        st = stats.get(patch, {})
+        pro, pub = st.get("pro"), st.get("public")
+        heroes = rad + dire
+
+        def winrate(h, on_rad):
+            g, w = (pro["heroes"].get(str(h)) or [0, 0])[:2]
+            won = rw if on_rad else 1 - rw
+            g, w = g - 1, w - won
+            q = (pub or {}).get("heroes", {}).get(str(h)) if pub else None
+            prior = (q[1] + K / 2) / (q[0] + K) if q and q[0] else 0.5
+            return (w + K * prior) / (g + K)
+        side = lambda hs, r: sum(math.log(p / (1 - p)) for p in (winrate(h, r) for h in hs))
+        win_x.append(side(rad, True) - side(dire, False))
+        win_y.append(rw)
+        for key, val, i_sum, i_n in (("dur", dur, 2, 3), ("kills", kills, 4, 5)):
+            if val is None or not pro.get(key + "_n"):
+                continue
+            n = pro[key + "_n"]
+            if n < 30:
+                continue
+            mean = (pro[key + "_sum"] - val) / (n - 1)
+            mq = pub.get(key + "_mean") if pub else None
+            eff = 0.0
+            for h in heroes:
+                row = pro["heroes"].get(str(h)) or [0] * 6
+                d_, n_ = row[i_sum] - val, row[i_n] - 1
+                prior = 0.0
+                q = pub["heroes"].get(str(h)) if pub and mq is not None else None
+                if q and q[i_n]:
+                    prior = (q[i_sum] - q[i_n] * mq) / (q[i_n] + K)
+                eff += (d_ - n_ * mean + K * prior) / (n_ + K)
+            tot[key][0].append((eff, val - mean))
+    out = {"k": 1.0, "n": len(win_y)}
+    if len(win_y) >= 100:
+        def ll(k):
+            return -sum(math.log(max(1e-9, (1 / (1 + math.exp(-k * x))) if y else 1 - 1 / (1 + math.exp(-k * x))))
+                        for x, y in zip(win_x, win_y)) / len(win_y)
+        k = min((i / 100 for i in range(0, 201)), key=ll)
+        acc = sum((x > 0) == bool(y) for x, y in zip(win_x, win_y) if x) / max(1, sum(1 for x in win_x if x))
+        out.update({"k": k, "logloss": round(ll(k), 4), "logloss_coin": round(math.log(2), 4), "acc": round(acc, 4)})
+    totals = {}
+    for key, (pairs, _) in tot.items():
+        if len(pairs) < 100:
+            continue
+        sxx = sum(e * e for e, _ in pairs)
+        scale = max(0.0, min(2.0, sum(e * y for e, y in pairs) / sxx)) if sxx else 0.0
+        mae_mean = sum(abs(y) for _, y in pairs) / len(pairs)
+        mae_model = sum(abs(y - scale * e) for e, y in pairs) / len(pairs)
+        hit = sum((e > 0) == (y > 0) for e, y in pairs if e and y) / max(1, sum(1 for e, y in pairs if e and y))
+        totals[key] = {"scale": round(scale, 4), "n": len(pairs), "mae_mean": round(mae_mean, 2),
+                       "mae_model": round(mae_model, 2), "side_hit": round(hit, 4),
+                       "useful": mae_model < 0.98 * mae_mean and hit > 0.53}
+    out["totals"] = totals
+    return out
+
+
 def export(con, pl, names, since, elo_state=None, bets=None):
-    rows = con.execute("select start_time, radiant_win, radiant, dire, source from matches"
+    rows = con.execute("select start_time, radiant_win, radiant, dire, source, duration, kills from matches"
                        " where start_time>=? order by start_time", (since,)).fetchall()
-    stats = {}
-    for t, rw, r, d, src in rows:
-        s = stats.setdefault(patch_of(pl, t), {}).setdefault(src, {"matches": 0, "radiant_wins": 0, "heroes": {}})
+    stats, fit_rows = {}, []
+    for t, rw, r, d, src, dur, kills in rows:
+        patch = patch_of(pl, t)
+        s = stats.setdefault(patch, {}).setdefault(src, {"matches": 0, "radiant_wins": 0, "heroes": {},
+                                                          "dur_sum": 0, "dur_n": 0, "kills_sum": 0, "kills_n": 0})
         s["matches"] += 1
         s["radiant_wins"] += rw
-        for h in json.loads(r):
-            x = s["heroes"].setdefault(str(h), [0, 0])
+        rad, dire = json.loads(r), json.loads(d)
+        fit_rows.append((patch, rw, rad, dire, src, dur, kills))
+        if dur:
+            s["dur_sum"] += dur
+            s["dur_n"] += 1
+        if kills is not None:
+            s["kills_sum"] += kills
+            s["kills_n"] += 1
+        for h, won in [(h, rw) for h in rad] + [(h, 1 - rw) for h in dire]:
+            x = s["heroes"].setdefault(str(h), [0, 0, 0, 0, 0, 0])
             x[0] += 1
-            x[1] += rw
-        for h in json.loads(d):
-            x = s["heroes"].setdefault(str(h), [0, 0])
-            x[0] += 1
-            x[1] += 1 - rw
-    rows_m = [(t, rw, r, d, src) for t, rw, r, d, src in rows]
+            x[1] += won
+            if dur:
+                x[2] += dur
+                x[3] += 1
+            if kills is not None:
+                x[4] += kills
+                x[5] += 1
+    for st in stats.values():
+        for s in st.values():
+            s["dur_mean"] = s["dur_sum"] / s["dur_n"] if s["dur_n"] >= 30 else None
+            s["kills_mean"] = s["kills_sum"] / s["kills_n"] if s["kills_n"] >= 30 else None
+    rows_m = [(t, rw, r, d, src) for t, rw, r, d, src, _, _ in rows]
     return {
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "patches": [p["name"] for p in reversed(pl) if p["name"] in stats],
         "heroes": names,
         "stats": stats,
         "model": model_check(rows_m),
+        "draft": draft_fit(stats, fit_rows),
         "elo": {k: v for k, v in (elo_state or elo(con, pl, since)).items() if not k.startswith("_")},
         "bets": bets,
     }

@@ -131,9 +131,9 @@ th.s{cursor:pointer}
 <datalist id="hl"></datalist>
 <div class="teams"><div id="tr"></div><div id="td"></div></div>
 <div id="res"></div>
-<p class="note">Оценка строится по винрейтам героев в выбранном патче (колонка «Оценка» в таблице), без учёта синергий и контрпиков. Это ориентир, а не прогноз для ставок.</p>
+<p class="note">Шанс строится по винрейтам героев в выбранном патче (колонка «Оценка» в таблице) и откалиброван по реальным результатам про-матчей, поэтому обычно близок к 50%: сам по себе драфт решает немного. Тоталы — по тому, насколько игры с этими героями в среднем длиннее или кровавее обычного. Синергии и контрпики не учитываются.</p>
 </div>
-<div class="card"><h2>Насколько драфт вообще предсказывает победу</h2><div id="model"></div></div>
+<div class="card"><h2>Насколько драфт вообще что-то предсказывает</h2><div id="model"></div></div>
 <div class="card">
 <h2>Герои</h2>
 <input id="q" placeholder="Поиск героя">
@@ -303,7 +303,11 @@ function render(){
   }
   const txt=(m,t)=>m?t+": на "+m.test+" новых матчах (всего "+m.n+") драфт даёт точность "+pct(m.accuracy)+" при базе "+pct(m.baseline)+".":t+": пока слишком мало матчей для проверки (нужно хотя бы 500).";
   const M=D.model||{};
-  $("model").textContent=(mode==="mix"?txt(M.pro,"Про-матчи")+" "+txt(M.public,"Публичные"):txt(M[mode],mode==="pro"?"Про-матчи":"Публичные"))+" База — это простое «всегда ставить на одну сторону». Чем ближе точность к базе, тем меньше драфт сам по себе объясняет исход.";
+  const dr=D.draft||{}, tt=dr.totals||{}, mm=v=>Math.round(v/60*10)/10;
+  const extra=" "+(dr.logloss?"Проверка без подглядывания (каждый про-матч оценён без него самого, "+dr.n+" матчей): драфт угадывает "+pct(dr.acc)+", log loss "+dr.logloss.toFixed(3)+" при "+dr.logloss_coin.toFixed(3)+" у монетки.":"")
+    +(tt.dur?" Время: ошибка прогноза "+mm(tt.dur.mae_model)+" мин против "+mm(tt.dur.mae_mean)+" мин у простого среднего, сторона тотала угадана в "+pct(tt.dur.side_hit)+".":"")
+    +(tt.kills?" Фраги: ошибка "+tt.kills.mae_model.toFixed(1)+" против "+tt.kills.mae_mean.toFixed(1)+" у среднего, сторона тотала угадана в "+pct(tt.kills.side_hit)+".":"");
+  $("model").textContent=(mode==="mix"?txt(M.pro,"Про-матчи")+" "+txt(M.public,"Публичные"):txt(M[mode],mode==="pro"?"Про-матчи":"Публичные"))+" База — это простое «всегда ставить на одну сторону». Чем ближе точность к базе, тем меньше драфт сам по себе объясняет исход."+extra;
 }
 function table(){
   const H=heroData();if(!H)return;
@@ -313,18 +317,49 @@ function table(){
   const f=v=>v<0?"—":v.toFixed(1), tb=$("tb");tb.textContent="";
   rows.forEach(r=>tb.appendChild(row(mode==="mix"?[[r.n],[r.g],[f(r.wr)],[r.pg],[f(r.pw)],[r.est.toFixed(1)]]:[[r.n],[r.g],[r.pr.toFixed(1)],[r.wr.toFixed(1)],[r.est.toFixed(1)]])));
 }
+// тоталы: та же логика, что в draft_model.py
+function totalsPred(ids){
+  const st=D.stats[$("patch").value]||{}, pro=st.pro, pub=st.public, T=(D.draft||{}).totals||{}, out={};
+  [["dur",2,3],["kills",4,5]].forEach(([key,iS,iN])=>{
+    const t=T[key];if(!t)return;
+    const mp=pro?pro[key+"_mean"]:null, mq=pub?pub[key+"_mean"]:null, base=mp!=null?mp:mq;
+    if(base==null)return;
+    let sum=0;
+    ids.forEach(id=>{
+      let prior=0;
+      const q=pub&&mq!=null?pub.heroes[id]:null;
+      if(q&&q[iN])prior=(q[iS]-q[iN]*mq)/(q[iN]+K);
+      const r=pro&&mp!=null?pro.heroes[id]:null;
+      const d=r&&r[iN]?r[iS]-r[iN]*mp:0, n=r&&r[iN]?r[iN]:0;
+      sum+=(d+K*prior)/(n+K);
+    });
+    out[key]={pred:base+t.scale*sum,mean:base,ok:t.useful,check:t};
+  });
+  return out;
+}
 function draft(){
   const H=heroData(),res=$("res");res.textContent="";
   if(!H)return;
   const byName={};for(const[id,n]of Object.entries(D.heroes))byName[n.toLowerCase()]=id;
-  const side=arr=>{let s=0,k=0;arr.forEach(e=>{const id=byName[e.value.trim().toLowerCase()];e.style.borderColor="";if(e.value.trim()&&!id)e.style.borderColor="var(--dir)";if(!id)return;k++;const p=H[id]?H[id].est/100:0.5;s+=Math.log(p/(1-p))});return[s,k]};
+  const ids=[];
+  const side=arr=>{let s=0,k=0;arr.forEach(e=>{const id=byName[e.value.trim().toLowerCase()];e.style.borderColor="";if(e.value.trim()&&!id)e.style.borderColor="var(--dir)";if(!id)return;k++;ids.push(id);const p=H[id]?H[id].est/100:0.5;s+=Math.log(p/(1-p))});return[s,k]};
   const[a,ka]=side(ins.slice(0,5)),[b,kb]=side(ins.slice(5));
   if(!ka||!kb)return;
-  const pa=Math.round(100/(1+Math.exp(-(a-b))));
+  const kk=(D.draft&&D.draft.k!=null)?D.draft.k:1;
+  const pa=Math.round(100/(1+Math.exp(-kk*(a-b))));
   const bar=el("div",undefined,"score");
   const x=el("div","Radiant "+pa+"%");x.style.cssText="width:"+pa+"%;background:var(--rad)";
   const y=el("div","Dire "+(100-pa)+"%");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";
   bar.append(x,y);res.appendChild(bar);
+  if(ka<5||kb<5){res.appendChild(el("p","Введено "+ka+" и "+kb+" героев из 5: тоталы считаются, когда указаны все 10.","note"));return}
+  const T=totalsPred(ids);
+  const line=(t,label,fmt)=>{const more=t.pred>t.mean;
+    const p=el("p");p.append(el("b",label+": ~"+fmt(t.pred)),document.createTextNode(" при среднем по патчу "+fmt(t.mean)+" → склонность к "),el("b","тоталу "+(more?"больше":"меньше"),more?"ok":"no"));
+    if(!t.ok)p.appendChild(el("span"," (сигнал слабый: на проверке почти не лучше среднего)","dim"));
+    res.appendChild(p)};
+  if(T.dur)line(T.dur,"Время",v=>Math.round(v/60)+" мин");
+  if(T.kills)line(T.kills,"Фраги",v=>Math.round(v)+"");
+  if(!T.dur&&!T.kills)res.appendChild(el("p","Для тоталов в этом патче пока мало матчей.","note"));
 }
 </script>
 </body>
