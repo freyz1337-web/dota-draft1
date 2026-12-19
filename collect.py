@@ -17,6 +17,9 @@ MAX_PUB_PAGES = int(os.environ.get("MAX_PUB_PAGES", "120"))  # страниц п
 MIN_RANK = int(os.environ.get("MIN_RANK", "70"))           # 70 = Divine 0 и выше
 SINCE_PATCH = os.environ.get("SINCE_PATCH", "7.42")        # с какого патча собирать
 SINCE_DATE = os.environ.get("SINCE_DATE", "2026-11-19")    # запасная дата, если патча нет в списке
+ELO_SINCE_DATE = os.environ.get("ELO_SINCE_DATE", "2026-06-01")  # с какой даты считать рейтинг команд
+MAX_RESULT_PAGES = int(os.environ.get("MAX_RESULT_PAGES", "200"))  # страниц результатов про-матчей за запуск
+MIN_GAMES = 10  # прогноз учитывается в метриках, только если у обеих команд есть столько матчей истории
 DEADLINE = time.time() + 100 * 60
 OUT = "docs/data.json"
 S = requests.Session()
@@ -82,7 +85,40 @@ def db():
     con = sqlite3.connect("data.sqlite")
     con.execute("create table if not exists matches(match_id integer primary key, start_time integer,"
                 " radiant_win integer, radiant text, dire text, source text, rank_tier integer)")
+    con.execute("create table if not exists pro_results(match_id integer primary key, start_time integer,"
+                " radiant_win integer, radiant_team_id integer, dire_team_id integer, radiant_name text,"
+                " dire_name text, league text, series_type integer)")
     return con
+
+
+def collect_results(con, since=None):
+    """Результаты про-матчей (без героев) для рейтинга команд. Дёшево: до 100 матчей за запрос."""
+    since = ts(ELO_SINCE_DATE + "T00:00:00+00:00")
+    oldest = con.execute("select min(match_id), min(start_time) from pro_results").fetchone()
+    cursor, jumped, added = None, False, 0
+    for _ in range(MAX_RESULT_PAGES):
+        page = get("/proMatches", {"less_than_match_id": cursor} if cursor else None)
+        if not page:
+            break
+        new = 0
+        for m in page:
+            if m.get("radiant_win") is None:
+                continue
+            cur = con.execute("insert or ignore into pro_results values(?,?,?,?,?,?,?,?,?)",
+                              (m["match_id"], m["start_time"], int(m["radiant_win"]),
+                               m.get("radiant_team_id"), m.get("dire_team_id"), m.get("radiant_name"),
+                               m.get("dire_name"), m.get("league_name"), m.get("series_type")))
+            new += cur.rowcount
+        con.commit()
+        added += new
+        cursor = min(m["match_id"] for m in page)
+        if min(m["start_time"] for m in page) < since:
+            break
+        if new == 0 and not jumped and oldest[0] is not None:
+            if oldest[1] <= since:
+                break  # история уже собрана, новых матчей больше нет
+            cursor, jumped = oldest[0], True  # прыгаем к самому старому и докачиваем историю
+    print("результатов про-матчей добавлено:", added)
 
 
 def collect_pro(con, since):
@@ -177,6 +213,66 @@ def model_check(rows):
     return out
 
 
+def metrics(entries):
+    import math
+    e = [x for x in entries if min(x["ga"], x["gb"]) >= MIN_GAMES]
+    if not e:
+        return {"n": 0}
+    brier = sum((x["p"] - x["w"]) ** 2 for x in e) / len(e)
+    ll = -sum(math.log(max(x["p"] if x["w"] else 1 - x["p"], 1e-6)) for x in e) / len(e)
+    acc = sum((x["p"] > 0.5) == bool(x["w"]) for x in e) / len(e)
+    edges = [0.5, 0.55, 0.6, 0.65, 0.7, 0.8, 1.01]
+    cal = []
+    for lo, hi in zip(edges, edges[1:]):
+        b = [(max(x["p"], 1 - x["p"]), (x["p"] >= 0.5) == bool(x["w"])) for x in e
+             if lo <= max(x["p"], 1 - x["p"]) < hi]
+        if b:
+            cal.append({"lo": lo, "hi": min(hi, 1.0), "n": len(b),
+                        "pred": round(sum(f for f, _ in b) / len(b), 4),
+                        "real": round(sum(w for _, w in b) / len(b), 4)})
+    return {"n": len(e), "acc": round(acc, 4), "brier": round(brier, 4), "logloss": round(ll, 4), "cal": cal}
+
+
+def elo(con, pl, journal_since):
+    """Рейтинг Elo по картам. Прогноз каждого матча считается ДО обновления рейтинга, то есть только по прошлым матчам."""
+    rows = con.execute("select match_id, start_time, radiant_win, radiant_team_id, dire_team_id, radiant_name,"
+                       " dire_name, league from pro_results where radiant_team_id is not null"
+                       " and dire_team_id is not null order by start_time, match_id").fetchall()
+    R, G, N, L = {}, {}, {}, {}
+    journal = []
+    for mid, t, rw, a, b, an, bn, lg in rows:
+        ra, rb = R.get(a, 1500.0), R.get(b, 1500.0)
+        p = 1 / (1 + 10 ** ((rb - ra) / 400))
+        if t >= journal_since:
+            journal.append({"id": mid, "t": t, "r": an or str(a), "d": bn or str(b), "p": round(p, 4),
+                            "w": rw, "ga": G.get(a, 0), "gb": G.get(b, 0), "patch": patch_of(pl, t),
+                            "league": lg or ""})
+        ka = 40 if G.get(a, 0) < MIN_GAMES else 24
+        kb = 40 if G.get(b, 0) < MIN_GAMES else 24
+        R[a] = ra + ka * (rw - p)
+        R[b] = rb + kb * ((1 - rw) - (1 - p))
+        G[a] = G.get(a, 0) + 1
+        G[b] = G.get(b, 0) + 1
+        if an:
+            N[a] = an
+        if bn:
+            N[b] = bn
+        L[a] = L[b] = t
+    recent = time.time() - 60 * 86400
+    teams = sorted(({"name": N.get(k, str(k)), "rating": round(v), "games": G[k], "last": L[k]}
+                    for k, v in R.items() if G[k] >= MIN_GAMES and L[k] >= recent),
+                   key=lambda x: -x["rating"])[:150]
+    by_patch = {}
+    for x in journal:
+        by_patch.setdefault(x["patch"], []).append(x)
+    return {
+        "min_games": MIN_GAMES,
+        "metrics": {"all": metrics(journal), "patches": {k: metrics(v) for k, v in by_patch.items()}},
+        "teams": teams,
+        "journal": journal[-400:][::-1],
+    }
+
+
 def export(con, pl, names, since):
     rows = con.execute("select start_time, radiant_win, radiant, dire, source from matches"
                        " where start_time>=? order by start_time", (since,)).fetchall()
@@ -200,6 +296,7 @@ def export(con, pl, names, since):
         "heroes": names,
         "stats": stats,
         "model": model_check(rows_m),
+        "elo": elo(con, pl, since),
     }
 
 
@@ -210,7 +307,7 @@ def main():
     if not any(p["name"] == SINCE_PATCH for p in pl):
         pl.append({"name": SINCE_PATCH, "ts": since})
         pl.sort(key=lambda p: p["ts"])
-    for fn in (collect_pro, collect_public):
+    for fn in (collect_results, collect_pro, collect_public):
         try:
             fn(con, since)
         except Exception as e:  # сбой в одном источнике не должен терять остальное
