@@ -19,6 +19,7 @@ set /p TOKEN=Токен:
 :run
 python -m pip install -q --disable-pip-version-check requests
 python bot_loop.py
+if %errorlevel%==3 goto run
 echo.
 echo Бот остановился. Если выше есть ошибка, сделай скриншот и пришли его.
 pause

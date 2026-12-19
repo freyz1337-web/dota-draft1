@@ -42,17 +42,28 @@ def single_instance():
         sys.exit(1)
 
 
+def ahead():
+    r = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], capture_output=True, text=True)
+    return r.returncode == 0 and r.stdout.strip() not in ("", "0")
+
+
 def push_bets():
+    """Сохранить ставки в git и отправить на GitHub. Если раньше отправка не удалась — повторить."""
     changed = subprocess.run(["git", "diff", "--quiet", "--", "docs/live_bets.json"]).returncode != 0
     untracked = subprocess.run(["git", "ls-files", "--error-unmatch", "docs/live_bets.json"], capture_output=True).returncode != 0
     if changed or untracked:
         git("add", "docs/live_bets.json")
-        if git("commit", "-q", "-m", "live bets"):
-            for _ in range(3):
-                if git("pull", "--rebase", "-q") and git("push", "-q"):
-                    log("ставки отправлены на сайт")
-                    return
-                time.sleep(5)
+        git("commit", "-q", "-m", "live bets")
+    if ahead():
+        if git("pull", "--rebase", "-q") and git("push", "-q"):
+            log("ставки отправлены на сайт")
+        else:
+            log("не удалось отправить ставки на GitHub — повторю через минуту. Если открылось окно входа в GitHub, войди в него.")
+
+
+def code_version():
+    """Время изменения файлов бота: если после git pull они обновились, бот перезапускается сам."""
+    return tuple(os.path.getmtime(f) for f in ("bot_loop.py", "live.py", "draft_model.py") if os.path.exists(f))
 
 
 def main():
@@ -68,6 +79,7 @@ def main():
     import live  # импорт после установки токена
     log("Бот запущен. Проверка турнирных матчей раз в минуту. Чтобы остановить, закрой это окно.")
     last_pull = time.time()
+    version = code_version()
     while True:
         open(LOCK, "w").write(str(time.time()))
         try:
@@ -80,6 +92,10 @@ def main():
             if time.time() - last_pull > PULL_EVERY:
                 git("pull", "--rebase", "-q")
                 last_pull = time.time()
+                if code_version() != version:
+                    log("получено обновление бота — перезапускаюсь")
+                    os.remove(LOCK)
+                    sys.exit(3)  # start_bot.bat увидит код 3 и запустит бота заново
         except Exception:
             traceback.print_exc()
         time.sleep(INTERVAL)
