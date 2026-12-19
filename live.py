@@ -203,6 +203,11 @@ def handle_line(b, st, model, msg):
     out = [head, f"Твоя линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
            f"Исторически при таком отклонении угадано {hit * 100:.0f}%" + (f" из {hist['n']} матчей" if hist else "")
            + f", кэф {o} → ожидание {ev * 100:+.1f}%"]
+    if target.get("demo"):
+        verdict = (f"✅ <b>Ставить: {name} {line}</b>" if abs(dev) >= RULES["kills_edge"] and ev > 0
+                   else "❌ Не ставить" + (": сигнал слабый" if abs(dev) < RULES["kills_edge"] else ": кэф невыгодный"))
+        out.append(verdict + "\n🧪 Это пример — ставка не записана. В настоящем матче бот сделает виртуальную ставку и покажет её на сайте.")
+        return "\n".join(out)
     if abs(dev) >= RULES["kills_edge"] and ev > 0:
         old = next((x for x in b["bets"] if x["match_id"] == target["match_id"] and x["strategy"] == "kills"), None)
         if old and old.get("result"):
@@ -288,6 +293,40 @@ def message(model, g, rad, dire, map_no):
     return "\n".join(lines)
 
 
+def demo(st, model):
+    """/demo — пример сообщения с драфтом и ценами (ставки не записываются)."""
+    import random
+    rnd = random.Random(7)
+    heroes = [int(k) for k in model.names]
+    best = None
+    for _ in range(2000):  # драфт с заметным сигналом по фрагам, чтобы пример был наглядным
+        hs = rnd.sample(heroes, 10)
+        t = model.totals(hs).get("kills")
+        if t and 7 <= abs(t["pred"] - t["mean"]) <= 12 and (best is None or rnd.random() < 0.3):
+            best = hs
+    hs = best or rnd.sample(heroes, 10)
+    g = {"match_id": 0, "team_name_radiant": "Team Spirit", "team_name_dire": "Team Liquid", "game_time": 60}
+    text = "🧪 <b>ПРИМЕР</b> (не настоящий матч, ставки не записываются)\n\n" + message(model, g, hs[:5], hs[5:], 2)
+    p_draft = model.win_prob(hs[:5], hs[5:])
+    ask_r, ask_d = 0.47, 0.55
+    p_r = 1 / (1 + math.exp(-(logit((ask_r - 0.01 + 1 - ask_d + 0.01) / 2) + logit(p_draft))))
+    ev_r, ev_d = p_r / ask_r - 1, (1 - p_r) / ask_d - 1
+    text += (f"\n\nPolymarket: Team Spirit {ask_r * 100:.0f}¢ (кэф {1 / ask_r:.2f}), Team Liquid {ask_d * 100:.0f}¢ (кэф {1 / ask_d:.2f})"
+             f"\nС поправкой на драфт: Team Spirit {pct(p_r)}, Team Liquid {pct(1 - p_r)}")
+    pick, ev, o = ("Team Spirit", ev_r, 1 / ask_r) if ev_r >= ev_d else ("Team Liquid", ev_d, 1 / ask_d)
+    if ev >= RULES["win_ev"]:
+        text += f"\n🎯 Ставка: победа {pick} на карте, кэф {o:.2f} (Polymarket), ожидание {ev * 100:+.1f}%, $10.00"
+    else:
+        text += f"\nПобеда: ставки нет — выгоды нет (лучшее ожидание {ev * 100:+.1f}%)."
+    text += ("\n\n👉 <b>Попробуй:</b> нажми на это сообщение → «Ответить» и напиши линию и кэфы, например "
+             "<code>57.5 1.83 1.95</code>")
+    res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML")
+    kills = model.totals(hs).get("kills")
+    if res.get("ok") and kills:
+        st["msgs"][str(res["result"]["message_id"])] = {"match_id": 0, "t": int(time.time()), "map": 2, "demo": True,
+                                                         "rad": "Team Spirit", "dire": "Team Liquid", "pred": kills["pred"]}
+
+
 def main():
     if not TOKEN:
         print("TELEGRAM_TOKEN не задан — бот не запускается")
@@ -307,6 +346,8 @@ def main():
         text = msg.get("text") or ""
         if text.startswith("/test"):
             st["test"] = True
+        elif text.startswith("/demo"):
+            demo(st, model)
         elif text.startswith("/"):
             continue
         else:
