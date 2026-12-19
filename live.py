@@ -216,20 +216,17 @@ def judge_win(b, target, model, o1, o2, source="Parik24"):
 
 def auto_bets(b, model, g, target):
     """Кэфы Oddin (OddiWire) на эту карту: решение и виртуальная ставка без ручного ввода."""
-    e = html.escape
     q = oddin.map_odds(target["rad"], target["dire"], target.get("map"))
     if "error" in q:
-        return [f"Кэфы Oddin: {e(q['error'])}. Можешь прислать кэфы с Parik24 ответом на это сообщение."]
-    head = ["<b>Кэфы Oddin" + (" (live)" if q.get("live") else "") + ":</b>"
-            + (f" тотал {q['kills'][0]} (ТБ {q['kills'][1]} / ТМ {q['kills'][2]})" if q.get("kills") else "")
-            + (f"; П1 {q['win'][0]} / П2 {q['win'][1]}" if q.get("win") else "")]
-    out = head
+        print("   кэфы Oddin:", q["error"])
+        return []
+    out = []
     if q.get("kills"):
         line, po, pu = q["kills"]
         out += judge_kills(b, target, model, line, [po, pu], source="Oddin")
     if q.get("win"):
         out += judge_win(b, target, model, q["win"][0], q["win"][1], source="Oddin")
-    return out
+    return [x for x in out if x.startswith("✅")]  # пишем только то, что ставим
 
 
 HELP = ("Ответь (Reply) на сообщение с драфтом кэфами с Parik24:\n"
@@ -259,6 +256,8 @@ def handle_reply(b, st, model, msg):
             out += [""] + judge_win(b, target, model, o1, o2)
         else:
             out += ["", "Кэфы на победу странные, пропускаю."]
+    head, rest = out[0], [x for x in out[1:] if x.startswith(("✅", "Кэфы на победу", "По этой карте"))]
+    out = [head] + (rest or ["Не ставим."])  # пишем только то, что ставим
     if target.get("demo"):
         out += ["", "🧪 Это пример — ставки не записаны."]
     return "\n".join(out)
@@ -305,10 +304,6 @@ def message(model, g, rad, dire, map_no):
     p = model.win_prob(rad, dire)
     fav, pf = (rn, p) if p >= 0.5 else (dn, 1 - p)
     lines = [f"<b>{e(rn)} — {e(dn)}</b>" + (f", карта {map_no}" if map_no else "")]
-    gt = g.get("game_time") or 0
-    if gt:
-        when = f"Игра идёт {gt // 60} мин" if gt >= 60 else ("Игра только началась" if gt >= 0 else "Пики готовы, игра вот-вот начнётся")
-        lines.append(f"<i>{when}</i>")
     lines.append(f"{e(rn)}: " + e(", ".join(name(h) for h in rad)))
     lines.append(f"{e(dn)}: " + e(", ".join(name(h) for h in dire)))
     lines.append("")
@@ -316,8 +311,6 @@ def message(model, g, rad, dire, map_no):
         lines.append(f"Драфт примерно равный ({e(rn)} {pct(p)})")
     else:
         lines.append(f"Перевес по драфту: {e(fav)} {pct(pf)}")
-    best = sorted(((model.winrate(h)[0], h) for h in rad + dire), reverse=True)
-    lines.append("Сильнейшие в патче: " + e(", ".join(f"{name(h)} {pct(w)}" for w, h in best[:2])))
     tot = model.totals(rad + dire)
     if tot.get("kills"):
         t = tot["kills"]
@@ -424,7 +417,9 @@ def main():
                   "rad": g.get("team_name_radiant") or "Radiant", "dire": g.get("team_name_dire") or "Dire",
                   "pred": kills0["pred"] if kills0 else None, "p_draft": model.win_prob(rad, dire)}
         if kills0:
-            text += "\n\n" + "\n".join(auto_bets(b, model, g, target))
+            bets_now = auto_bets(b, model, g, target)
+            if bets_now:
+                text += "\n\n" + "\n".join(bets_now)
         if on_pm is None:
             text = "⚠️ <i>Не удалось проверить, есть ли этот матч на Polymarket (сайт не ответил) — присылаю на всякий случай.</i>\n\n" + text
         res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML", disable_web_page_preview=True)
