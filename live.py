@@ -312,7 +312,8 @@ def message(model, g, rad, dire, map_no):
     gt = g.get("game_time") or 0
     delay = g.get("delay") or 0
     if gt > 0 or delay:
-        lines.append(f"<i>Игра идёт {gt // 60} мин" + (f"; турнир показывает матч с задержкой {delay // 60} мин" if delay else "") + "</i>")
+        when = f"Игра идёт {gt // 60} мин" if gt >= 60 else ("Игра только началась" if gt >= 0 else "Пики готовы, игра вот-вот начнётся")
+        lines.append(f"<i>{when}" + (f"; турнир показывает матч с задержкой {delay // 60} мин" if delay else "") + "</i>")
     lines.append(f"{e(rn)}: " + e(", ".join(name(h) for h in rad)))
     lines.append(f"{e(dn)}: " + e(", ".join(name(h) for h in dire)))
     lines.append("")

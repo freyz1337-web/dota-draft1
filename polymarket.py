@@ -16,6 +16,7 @@ US = "https://gateway.polymarket.us"
 COM = "https://gamma-api.polymarket.com"
 DOTA_SERIES_US = 64  # серия «dota-2» в Polymarket US
 S = requests.Session()
+S.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 _cache = {"t": 0, "pairs": None, "sources": [], "errors": {}, "down_until": {}}
 
 
@@ -33,9 +34,16 @@ def same_team(a, b):
 
 
 def _us_pairs():
-    r = S.get(US + "/v1/events", params={"seriesId": DOTA_SERIES_US, "active": "true", "closed": "false", "limit": 200},
-              timeout=15)
-    r.raise_for_status()
+    for attempt in range(3):  # сайт иногда отвечает с ошибкой — пробуем ещё пару раз
+        try:
+            r = S.get(US + "/v1/events", params={"seriesId": DOTA_SERIES_US, "active": "true", "closed": "false",
+                                                 "limit": 200}, timeout=20)
+            r.raise_for_status()
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(3)
     pairs = []
     for e in r.json().get("events", []):
         for m in e.get("markets") or []:
@@ -85,7 +93,7 @@ def pairs():
         except Exception as e:
             _cache["errors"][name] = str(e)[:100]
             # Polymarket US обычно доступен — повторяем через 2 минуты; .com в Польше заблокирован — раз в полчаса
-            _cache["down_until"][name] = now + (2 * 60 if name == "Polymarket US" else 30 * 60)
+            _cache["down_until"][name] = now + (60 if name == "Polymarket US" else 30 * 60)
             print(f"{name} недоступен:", e)
     _cache.update(t=now, pairs=out if ok else None, sources=ok)
     return _cache["pairs"]
