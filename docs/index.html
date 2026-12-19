@@ -2,42 +2,101 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Dota 2: статистика патча и оценка драфта</title>
+<title>Dota 2: прогнозы и статистика</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--tx:#1c1f24;--mut:#667085;--bd:#d9dde3;--rad:#2e9e4f;--dir:#d6453d}
-@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa3af;--bd:#2f3541;--rad:#4cc275;--dir:#f06a62}}
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1c1f24;--mut:#667085;--bd:#d9dde3;--rad:#2e9e4f;--dir:#d6453d;--acc:#3b6fd8}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa3af;--bd:#2f3541;--rad:#4cc275;--dir:#f06a62;--acc:#7aa2f7}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
-main{max-width:900px;margin:0 auto}
+main{max-width:960px;margin:0 auto}
 h1{font-size:22px;margin:4px 0 2px}h2{font-size:16px;margin:0 0 10px}
-.sub{color:var(--mut);margin:0 0 14px}
+.sub{color:var(--mut);margin:0 0 12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.tabs button{border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:999px;padding:7px 14px;font:inherit;cursor:pointer}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-top:12px}
-.bar{display:flex;gap:12px;flex-wrap:wrap}
+.bar{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
 label{display:flex;gap:6px;align-items:center;color:var(--mut)}
-select,input{padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+select,input{padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;max-width:100%}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{border:1px solid var(--bd);border-radius:10px;padding:10px}
+.kpi b{display:block;font-size:22px}
+.kpi span{color:var(--mut);font-size:13px}
 .teams{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .teams input{width:100%;margin-bottom:6px}
 .score{display:flex;height:26px;border-radius:8px;overflow:hidden;font-size:13px;font-weight:600;color:#fff;margin-top:8px}
 .score div{display:flex;align-items:center;padding:0 10px;white-space:nowrap}
 .wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--bd)}
-th:first-child,td:first-child{text-align:left}
-th{cursor:pointer;color:var(--mut);font-weight:600;white-space:nowrap}
+th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+th{color:var(--mut);font-weight:600}
+th.s{cursor:pointer}
+.ok{color:var(--rad);font-weight:600}.no{color:var(--dir);font-weight:600}
+.dim{color:var(--mut)}
 .note{color:var(--mut);font-size:13px}
-@media (max-width:560px){.teams{gap:6px}}
+.calc{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.calc select,.calc input{width:100%}
+@media (max-width:560px){.teams,.calc{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <main>
-<h1>Dota 2: статистика патча и оценка драфта</h1>
+<h1>Dota 2: прогнозы и статистика</h1>
 <p class="sub" id="upd">Загрузка…</p>
+<div class="tabs">
+<button data-t="journal" class="on">Журнал прогнозов</button>
+<button data-t="teams">Рейтинг команд</button>
+<button data-t="heroes">Герои и драфт</button>
+</div>
+<div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
+
+<section id="t-journal">
+<div class="bar"><label>Патч <select id="jpatch"></select></label></div>
+<div class="card">
+<h2>Насколько точны прогнозы</h2>
+<div class="kpis" id="jk"></div>
+<p class="note" id="jnote"></p>
+</div>
+<div class="card">
+<h2>Калибровка</h2>
+<p class="note" style="margin-top:0">Если модель говорит «60%», фаворит должен выигрывать примерно 60% таких матчей. Большой разрыв между колонками значит, что вероятностям модели верить нельзя.</p>
+<div class="wrap"><table><thead><tr><th class="l">Уверенность модели</th><th>Матчей</th><th>Обещала</th><th>Вышло</th></tr></thead><tbody id="cal"></tbody></table></div>
+</div>
+<div class="card">
+<h2>Последние прогнозы</h2>
+<p class="note" style="margin-top:0">Каждый прогноз посчитан только по матчам, сыгранным до него, как если бы он был сделан перед игрой. Прогноз по одной карте. Звёздочка: у одной из команд мало истории, такой прогноз ненадёжен и в метриках не учитывается.</p>
+<div class="wrap"><table><thead><tr><th class="l">Дата</th><th class="l">Матч</th><th class="l">Фаворит</th><th>Шанс</th><th>Итог</th></tr></thead><tbody id="jl"></tbody></table></div>
+</div>
+</section>
+
+<section id="t-teams" hidden>
+<div class="card">
+<h2>Прогноз и проверка коэффициента</h2>
+<datalist id="tl"></datalist>
+<div class="calc">
+<label style="display:block">Команда 1<input id="ca" list="tl" placeholder="Название команды" autocomplete="off"></label>
+<label style="display:block">Команда 2<input id="cb" list="tl" placeholder="Название команды" autocomplete="off"></label>
+<label style="display:block">Коэффициент на команду 1<input id="oa" inputmode="decimal" placeholder="например 1.85"></label>
+<label style="display:block">Коэффициент на команду 2<input id="ob" inputmode="decimal" placeholder="например 1.95"></label>
+</div>
+<div id="cres"></div>
+<p class="note">Это прогноз на одну карту. Для серии Bo3 шанс фаворита выше, чем на одну карту. Модель не знает о заменах в составе, мотивации и форме за последние дни.</p>
+</div>
+<div class="card">
+<h2>Рейтинг команд (Elo)</h2>
+<input id="tq" placeholder="Поиск команды">
+<div class="wrap"><table><thead><tr><th class="l">#</th><th class="l">Команда</th><th>Рейтинг</th><th>Карт</th><th>Последний матч</th></tr></thead><tbody id="tt"></tbody></table></div>
+<p class="note">Показаны команды, сыгравшие не меньше <span id="mg">10</span> карт и игравшие за последние 60 дней. Разница в 100 очков рейтинга примерно равна 64% шанса на победу на карте.</p>
+</div>
+</section>
+
+<section id="t-heroes" hidden>
 <div class="bar">
 <label>Патч <select id="patch"></select></label>
 <label>Матчи <select id="src"><option value="pro">Про-матчи</option><option value="public">Публичные, высокий рейтинг</option></select></label>
 </div>
-<div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 <div class="card" id="sum"></div>
 <div class="card">
 <h2>Оценка драфта</h2>
@@ -46,39 +105,109 @@ th{cursor:pointer;color:var(--mut);font-weight:600;white-space:nowrap}
 <div id="res"></div>
 <p class="note">Оценка строится по средним винрейтам героев в выбранном патче, без учёта синергий и контрпиков. Это ориентир, а не прогноз для ставок.</p>
 </div>
-<div class="card"><h2>Проверка: насколько драфт вообще предсказывает победу</h2><div id="model"></div></div>
+<div class="card"><h2>Насколько драфт вообще предсказывает победу</h2><div id="model"></div></div>
 <div class="card">
 <h2>Герои</h2>
 <input id="q" placeholder="Поиск героя">
 <div class="wrap"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
 <p class="note">Сглаженный винрейт подтягивает героев с малой выборкой к 50%, чтобы случайные серии не создавали ложных лидеров.</p>
 </div>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const K=30, sm=(w,g)=>(w+K/2)/(g+K);
+const pct=x=>(100*x).toFixed(1)+"%";
+const day=t=>new Date(t*1000).toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
+function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+function row(cells){const tr=el("tr");cells.forEach(c=>{const td=el("td",c[0],c[1]);tr.appendChild(td)});return tr}
 let D=null, sort={k:"g",dir:-1};
 const COLS=[["n","Герой"],["g","Игр"],["pr","Пик, %"],["wr","Винрейт, %"],["sw","Сглаж., %"]];
 const ins=[];
-["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=document.createElement("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
+
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  ["journal","teams","heroes"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
+});
+["tr","td"].forEach(k=>{for(let i=0;i<5;i++){const e=el("input");e.setAttribute("list","hl");e.placeholder=(k==="tr"?"Radiant ":"Dire ")+(i+1);e.autocomplete="off";e.addEventListener("input",draft);$(k).appendChild(e);ins.push(e)}});
+
 fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(init).catch(()=>{$("upd").textContent="Данных ещё нет.";$("empty").hidden=false});
+
 function init(d){
   D=d;
   $("upd").textContent="Обновлено: "+d.updated;
-  d.patches.forEach(p=>{const o=document.createElement("option");o.value=o.textContent=p;$("patch").appendChild(o)});
-  Object.values(d.heroes).sort().forEach(n=>{const o=document.createElement("option");o.value=n;$("hl").appendChild(o)});
-  COLS.forEach(([k,t])=>{const th=document.createElement("th");th.textContent=t;th.onclick=()=>{sort.dir=sort.k===k?-sort.dir:(k==="n"?1:-1);sort.k=k;table()};$("th").appendChild(th)});
+  d.patches.forEach(p=>$("patch").appendChild(new Option(p,p)));
+  Object.values(d.heroes).sort().forEach(n=>$("hl").appendChild(new Option(n)));
+  COLS.forEach(([k,t])=>{const th=el("th",t,"s");th.onclick=()=>{sort.dir=sort.k===k?-sort.dir:(k==="n"?1:-1);sort.k=k;table()};$("th").appendChild(th)});
   ["patch","src"].forEach(i=>$(i).onchange=render);
   $("q").oninput=table;
   render();
+  if(d.elo){
+    $("jpatch").appendChild(new Option("Все патчи","all"));
+    Object.keys(d.elo.metrics.patches).sort().reverse().forEach(p=>$("jpatch").appendChild(new Option(p,p)));
+    $("jpatch").onchange=journal;
+    $("mg").textContent=d.elo.min_games;
+    d.elo.teams.forEach(t=>$("tl").appendChild(new Option(t.name)));
+    $("tq").oninput=teams;
+    ["ca","cb","oa","ob"].forEach(i=>$(i).oninput=calc);
+    journal();teams();
+  }else{
+    $("jk").textContent="Рейтинг команд ещё не посчитан. Он появится после следующего запуска обновления.";
+  }
 }
+
+function journal(){
+  const E=D.elo, p=$("jpatch").value, m=p==="all"?E.metrics.all:(E.metrics.patches[p]||{n:0});
+  const k=$("jk");k.textContent="";
+  if(!m.n){k.textContent="Пока мало прогнозов, где у обеих команд есть история хотя бы из "+E.min_games+" карт.";$("cal").textContent="";}
+  else{
+    [[m.n,"прогнозов в расчёте"],[pct(m.acc),"угадан фаворит"],[m.brier.toFixed(3),"Brier (монетка 0.250, меньше лучше)"],[m.logloss.toFixed(3),"Log loss (монетка 0.693, меньше лучше)"]]
+      .forEach(([v,t])=>{const d=el("div",undefined,"kpi");d.append(el("b",String(v)),el("span",t));k.appendChild(d)});
+    const c=$("cal");c.textContent="";
+    m.cal.forEach(b=>{const gap=b.real-b.pred;c.appendChild(row([[Math.round(b.lo*100)+"–"+Math.round(b.hi*100)+"%"],[b.n],[pct(b.pred)],[pct(b.real),Math.abs(gap)>0.07&&b.n>=30?"no":""]]))});
+  }
+  $("jnote").textContent="Учитываются только матчи, где у обеих команд было не меньше "+E.min_games+" карт истории. Угадывать фаворита мало: чтобы ставки окупались, модель должна быть точнее букмекера, а он это тоже умеет.";
+  const l=$("jl");l.textContent="";
+  E.journal.filter(x=>p==="all"||x.patch===p).slice(0,150).forEach(x=>{
+    const fav=x.p>=0.5?x.r:x.d, pf=Math.max(x.p,1-x.p), hit=(x.p>=0.5)===!!x.w;
+    const low=Math.min(x.ga,x.gb)<E.min_games;
+    l.appendChild(row([[day(x.t),"l"],[x.r+" — "+x.d,"l"],[fav,"l"],[pct(pf)+(low?" *":""),low?"dim":""],[hit?"угадан":"мимо",hit?"ok":"no"]]));
+  });
+}
+
+function teams(){
+  const q=$("tq").value.trim().toLowerCase(), t=$("tt");t.textContent="";
+  D.elo.teams.forEach((x,i)=>{if(q&&!x.name.toLowerCase().includes(q))return;t.appendChild(row([[i+1,"l"],[x.name,"l"],[x.rating],[x.games],[day(x.last)]]))});
+}
+
+function calc(){
+  const r=$("cres");r.textContent="";
+  const find=n=>D.elo.teams.find(x=>x.name.toLowerCase()===n.trim().toLowerCase());
+  const a=find($("ca").value), b=find($("cb").value);
+  if(!a||!b||a===b)return;
+  const p=1/(1+Math.pow(10,(b.rating-a.rating)/400));
+  const bar=el("div",undefined,"score");
+  const x=el("div",a.name+" "+Math.round(p*100)+"%");x.style.cssText="width:"+(p*100)+"%;background:var(--rad)";
+  const y=el("div",b.name+" "+Math.round((1-p)*100)+"%");y.style.cssText="width:"+((1-p)*100)+"%;background:var(--dir)";
+  bar.append(x,y);r.appendChild(bar);
+  r.appendChild(el("p","Честный коэффициент по модели (без маржи): "+a.name+" "+(1/p).toFixed(2)+", "+b.name+" "+(1/(1-p)).toFixed(2)+"."));
+  const num=v=>{const n=parseFloat(String(v).replace(",","."));return n>1?n:null};
+  const oa=num($("oa").value), ob=num($("ob").value);
+  [[a.name,p,oa],[b.name,1-p,ob]].forEach(([n,pp,o])=>{
+    if(!o)return;
+    const ev=pp*o-1;
+    r.appendChild(el("p",n+": коэффициент "+o+", ожидание по модели "+(ev>=0?"+":"")+(100*ev).toFixed(1)+"% на ставку"+(ev>0.03?" (модель видит перевес, но это не гарантия)":" (по модели ставка не выгодна)"),ev>0.03?"ok":"no"));
+  });
+  if(oa&&ob)r.appendChild(el("p","Маржа букмекера в этой линии: "+(100*(1/oa+1/ob-1)).toFixed(1)+"%.","dim"));
+}
+
 function cur(){const s=D.stats[$("patch").value];return s&&s[$("src").value]||null}
 function render(){
   const c=cur();
   if(!c){$("sum").textContent="Для этого патча и типа матчей данных пока нет.";$("tb").textContent="";$("res").textContent="";}
-  else{$("sum").textContent="Матчей: "+c.matches+". Побед Radiant: "+(100*c.radiant_wins/c.matches).toFixed(1)+"%.";table();draft()}
-  const m=D.model[$("src").value];
-  $("model").textContent=m?("На "+m.test+" новых матчах (всего в базе "+m.n+") драфт даёт точность "+(100*m.accuracy).toFixed(1)+"% при базе "+(100*m.baseline).toFixed(1)+"% (простое «всегда ставить на одну сторону»). Чем ближе к базе, тем меньше драфт сам по себе объясняет исход."):"Пока слишком мало матчей для проверки (нужно хотя бы 500).";
+  else{$("sum").textContent="Матчей: "+c.matches+". Побед Radiant: "+pct(c.radiant_wins/c.matches)+".";table();draft()}
+  const m=D.model&&D.model[$("src").value];
+  $("model").textContent=m?("На "+m.test+" новых матчах (всего в базе "+m.n+") драфт даёт точность "+pct(m.accuracy)+" при базе "+pct(m.baseline)+" (простое «всегда ставить на одну сторону»). Чем ближе к базе, тем меньше драфт сам по себе объясняет исход."):"Пока слишком мало матчей для проверки (нужно хотя бы 500).";
 }
 function table(){
   const c=cur();if(!c)return;
@@ -87,7 +216,7 @@ function table(){
     .filter(r=>!q||r.n.toLowerCase().includes(q));
   rows.sort((a,b)=>(a[sort.k]>b[sort.k]?1:a[sort.k]<b[sort.k]?-1:0)*sort.dir);
   const tb=$("tb");tb.textContent="";
-  rows.forEach(r=>{const tr=document.createElement("tr");[r.n,r.g,r.pr.toFixed(1),r.wr.toFixed(1),r.sw.toFixed(1)].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tb.appendChild(tr)});
+  rows.forEach(r=>tb.appendChild(row([[r.n],[r.g],[r.pr.toFixed(1)],[r.wr.toFixed(1)],[r.sw.toFixed(1)]])));
 }
 function draft(){
   const c=cur(),res=$("res");res.textContent="";
@@ -97,9 +226,9 @@ function draft(){
   const[a,ka]=side(ins.slice(0,5)),[b,kb]=side(ins.slice(5));
   if(!ka||!kb)return;
   const pa=Math.round(100/(1+Math.exp(-(a-b))));
-  const bar=document.createElement("div");bar.className="score";
-  const x=document.createElement("div");x.style.cssText="width:"+pa+"%;background:var(--rad)";x.textContent="Radiant "+pa+"%";
-  const y=document.createElement("div");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";y.textContent="Dire "+(100-pa)+"%";
+  const bar=el("div",undefined,"score");
+  const x=el("div","Radiant "+pa+"%");x.style.cssText="width:"+pa+"%;background:var(--rad)";
+  const y=el("div","Dire "+(100-pa)+"%");y.style.cssText="width:"+(100-pa)+"%;background:var(--dir)";
   bar.append(x,y);res.appendChild(bar);
 }
 </script>
