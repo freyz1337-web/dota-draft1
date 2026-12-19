@@ -95,7 +95,13 @@ def pairs():
             # Polymarket US обычно доступен — повторяем через 2 минуты; .com в Польше заблокирован — раз в полчаса
             _cache["down_until"][name] = now + (60 if name == "Polymarket US" else 30 * 60)
             print(f"{name} недоступен:", e)
-    _cache.update(t=now, pairs=out if ok else None, sources=ok)
+    if ok:
+        _cache.update(t=now, pairs=out, sources=ok, good=out, good_t=now)
+    elif _cache.get("good") is not None and now - _cache.get("good_t", 0) < 30 * 60:
+        # сайт на минуту не ответил — берём последний удачный список (матчи на рынке висят часами)
+        _cache.update(t=now, pairs=_cache["good"], sources=["последний список"])
+    else:
+        _cache.update(t=now, pairs=None, sources=[])
     return _cache["pairs"]
 
 
