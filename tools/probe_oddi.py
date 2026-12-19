@@ -1,22 +1,11 @@
-import json, requests, re, collections
-for base in ("https://api.oddiwire.com", "https://oddiwire.com/api", "https://oddiwire.com"):
-    for path in ("/v1/health", "/v1/fixtures"):
-        try:
-            r = requests.get(base + path, params={"key": "demo"}, timeout=20)
-            print("\n=====", r.url, r.status_code, r.headers.get("content-type"))
-            t = r.text
-            if "json" not in (r.headers.get("content-type") or ""):
-                print(t[:200]); continue
-            j = r.json()
-            print(json.dumps(j, ensure_ascii=False)[:1200])
-            if path == "/v1/fixtures":
-                items = j if isinstance(j, list) else (j.get("data") or j.get("fixtures") or [])
-                s = json.dumps(items).lower()
-                print("всего:", len(items), "| dota:", s.count("dota"))
-                dota = [x for x in items if "dota" in json.dumps(x).lower()]
-                if dota:
-                    print("ПРИМЕР DOTA:", json.dumps(dota[0], ensure_ascii=False)[:3000])
-                    names = collections.Counter(re.findall(r'"(?:name|market|market_name|description)":\s*"([^"]+)"', json.dumps(dota, ensure_ascii=False)))
-                    print("названия:", [k for k, _ in names.most_common(80)])
-        except Exception as e:
-            print(base + path, "ERR", e)
+import json, requests, collections
+j = requests.get("https://oddiwire.com/v1/fixtures", params={"key": "demo"}, timeout=30).json()
+ev = j["events"]
+print("видов спорта:", collections.Counter(e["sport"] for e in ev))
+dota = [e for e in ev if "DOTA" in e["sport"].upper()]
+print("dota событий:", len(dota))
+for e in dota[:12]:
+    print("\n#", e["sport"], "|", e["league"], "|", e["name"], "|", e["status"], e.get("event_type"), "| score:", json.dumps(e.get("score"))[:200])
+    for m in e.get("markets", []):
+        sel = [(s["name"], s.get("price"), s.get("status")) for s in m.get("selections", [])]
+        print("    ", m["market"], "|", m.get("canonical"), "| in_play", m.get("in_play"), "|", m["status"], "|", sel[:4])
