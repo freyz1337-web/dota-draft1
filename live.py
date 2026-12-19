@@ -288,7 +288,8 @@ def settle(b, chat):
                 what = f"победа {x['rad'] if x['pick'] == 'radiant' else x['dire']}"
             x.update(result="win" if won else "lose", actual_kills=kills, winner=winner,
                      profit=round(x["stake"] * (x.get("odds", 1.85) - 1) if won else -x["stake"], 2))
-            out.append(f"{'✅' if won else '❌'} {html.escape(what)}: {x['profit']:+.2f}$ → банк ${bank(b, x['strategy']):.2f}")
+            out.append(f"{'✅ Ставка зашла' if won else '❌ Ставка не зашла'}: {html.escape(what)} по кэфу {x.get('odds', 1.85)}, "
+                       f"{x['profit']:+.2f}$ → банк ${bank(b, x['strategy']):.2f}")
         x = bets[0]
         head = f"<b>Итог: {html.escape(x['rad'])} — {html.escape(x['dire'])}</b>" + (f", карта {x['map']}" if x.get("map") else "")
         wn = x["rad"] if winner == "radiant" else x["dire"]
