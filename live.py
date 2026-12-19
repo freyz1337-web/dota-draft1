@@ -31,7 +31,6 @@ RULES = {
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
     "reply_minutes": 30,       # кэфы можно прислать в течение 30 минут после драфта
-    "max_real_minutes": 10,    # авто-ставка по кэфам Oddin, только если с реального начала игры прошло не больше 10 мин
 }
 
 
@@ -221,13 +220,9 @@ def auto_bets(b, model, g, target):
     q = oddin.map_odds(target["rad"], target["dire"], target.get("map"))
     if "error" in q:
         return [f"Кэфы Oddin: {e(q['error'])}. Можешь прислать кэфы с Parik24 ответом на это сообщение."]
-    real = (g.get("game_time") or 0) + (g.get("delay") or 0)
     head = ["<b>Кэфы Oddin" + (" (live)" if q.get("live") else "") + ":</b>"
             + (f" тотал {q['kills'][0]} (ТБ {q['kills'][1]} / ТМ {q['kills'][2]})" if q.get("kills") else "")
             + (f"; П1 {q['win'][0]} / П2 {q['win'][1]}" if q.get("win") else "")]
-    if real > RULES["max_real_minutes"] * 60:
-        return head + [f"⏳ Ставки не делаются: на самом деле игра идёт уже ~{real // 60} мин "
-                       f"(задержка трансляции {(g.get('delay') or 0) // 60} мин) — линия уже учитывает ход игры."]
     out = head
     if q.get("kills"):
         line, po, pu = q["kills"]
@@ -311,10 +306,9 @@ def message(model, g, rad, dire, map_no):
     fav, pf = (rn, p) if p >= 0.5 else (dn, 1 - p)
     lines = [f"<b>{e(rn)} — {e(dn)}</b>" + (f", карта {map_no}" if map_no else "")]
     gt = g.get("game_time") or 0
-    delay = g.get("delay") or 0
-    if gt > 0 or delay:
+    if gt:
         when = f"Игра идёт {gt // 60} мин" if gt >= 60 else ("Игра только началась" if gt >= 0 else "Пики готовы, игра вот-вот начнётся")
-        lines.append(f"<i>{when}" + (f"; турнир показывает матч с задержкой {delay // 60} мин" if delay else "") + "</i>")
+        lines.append(f"<i>{when}</i>")
     lines.append(f"{e(rn)}: " + e(", ".join(name(h) for h in rad)))
     lines.append(f"{e(dn)}: " + e(", ".join(name(h) for h in dire)))
     lines.append("")
