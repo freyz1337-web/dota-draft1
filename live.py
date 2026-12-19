@@ -431,6 +431,8 @@ def main():
                 mid_tg = res["result"]["message_id"]
                 st["msgs"][str(mid_tg)] = target
                 st["last_msg"] = mid_tg
+    for text in oddin.alerts():  # лимит запросов OddiWire
+        tg("sendMessage", chat_id=st["chat"], text=text)
     if st.pop("test", False):
         pm = polymarket.status() + ". OddiWire: " + oddin.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "

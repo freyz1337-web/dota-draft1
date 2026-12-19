@@ -3,6 +3,7 @@
 Берём только то, что нужно для решения по одной карте: победа на карте и основная линия тотала фрагов.
 По правилам сервиса кэфы только для личного использования и не хранятся: сохраняется лишь кэф сделанной ставки.
 """
+import json
 import os
 import re
 import time
@@ -15,7 +16,42 @@ URL = "https://oddiwire.com/v1/fixtures"
 KEY_FILE = "oddiwire_key.txt"
 DAILY_LIMIT = 90          # оставляем запас от бесплатных 100 в день
 S = requests.Session()
-_cache = {"t": 0, "events": None, "error": None, "day": "", "calls": 0}
+WARN_AT = 75              # предупредить заранее
+STATE = os.path.join(".state", "oddin.json")  # счётчик переживает перезапуск бота
+_cache = {"t": 0, "events": None, "error": None, "day": "", "calls": 0, "warned": [], "alerts": []}
+
+
+def _load():
+    try:
+        d = json.load(open(STATE, encoding="utf-8"))
+        _cache.update(day=d.get("day", ""), calls=d.get("calls", 0), warned=d.get("warned", []))
+    except Exception:
+        pass
+
+
+def _save():
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        json.dump({"day": _cache["day"], "calls": _cache["calls"], "warned": _cache["warned"]}, open(STATE, "w"))
+    except Exception:
+        pass
+
+
+def _alert(tag, text):
+    """Сообщение в Telegram — один раз за день на каждый повод."""
+    if tag not in _cache["warned"]:
+        _cache["warned"].append(tag)
+        _cache["alerts"].append(text)
+        _save()
+
+
+def alerts():
+    """Забрать накопившиеся оповещения (их отправляет live.py)."""
+    out, _cache["alerts"] = _cache["alerts"], []
+    return out
+
+
+_load()
 
 
 def key():
@@ -34,17 +70,32 @@ def events():
     if not k:
         _cache["error"] = "нет ключа OddiWire"
         return None
-    day = time.strftime("%Y-%m-%d")
+    day = time.strftime("%Y-%m-%d", time.gmtime())  # лимит считаем по суткам UTC (полночь UTC = 01:00 по Польше)
     if _cache["day"] != day:
-        _cache.update(day=day, calls=0)
+        if _cache["day"] and _cache["calls"] >= DAILY_LIMIT:
+            _cache["alerts"].append("✅ Новый день: запросы OddiWire снова доступны, бот опять сам берёт кэфы Oddin.")
+        _cache.update(day=day, calls=0, warned=[])
+        _save()
     if _cache["calls"] >= DAILY_LIMIT:
         _cache["error"] = "дневной лимит запросов OddiWire исчерпан"
-        return _cache["events"]
+        return None
     try:
         _cache["calls"] += 1
+        _save()
+        left = DAILY_LIMIT - _cache["calls"]
+        if _cache["calls"] >= WARN_AT:
+            _alert("warn", f"⚠️ OddiWire: осталось {left} запросов на сегодня (лимит обновится в 01:00).")
+        if left <= 0:
+            _alert("limit", "⛔ Запросы OddiWire на сегодня закончились. До 01:00 бот не видит кэфы Oddin и сам не ставит — "
+                            "присылай кэфы с Parik24 ответом на сообщение с драфтом.")
         r = S.get(URL, headers={"x-api-key": k}, timeout=20)
         if r.status_code == 429:
             _cache["error"] = "OddiWire: слишком много запросов, попробую позже"
+            if "день" in r.text.lower() or "daily" in r.text.lower() or "quota" in r.text.lower():
+                _cache["calls"] = DAILY_LIMIT
+                _save()
+                _alert("limit", "⛔ OddiWire пишет, что дневной лимит запросов исчерпан. До 01:00 бот не видит кэфы Oddin — "
+                                "присылай кэфы с Parik24 ответом на сообщение с драфтом.")
             return _cache["events"]
         r.raise_for_status()
         _cache.update(t=now, events=r.json().get("events", []), error=None)
