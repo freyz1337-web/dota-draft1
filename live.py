@@ -46,6 +46,7 @@ def save_state(st):
     cutoff = time.time() - 3 * 86400
     st["sent"] = {k: v for k, v in st["sent"].items() if v > cutoff}
     st["msgs"] = {k: v for k, v in st.get("msgs", {}).items() if v["t"] > cutoff}
+    st["series"] = {k: v for k, v in st.get("series", {}).items() if max(v.values()) > cutoff}
     st["why"] = {k: v for k, v in st.get("why", {}).items() if k in st["sent"]}
     json.dump(st, open(STATE_FILE, "w", encoding="utf-8"))
 
@@ -91,11 +92,14 @@ def od(path):
         return None
 
 
-def map_number(series_id, match_id, recent):
+def map_number(series_id, match_id, recent, seen=None):
+    """Номер карты в серии. OpenDota выкладывает сыгранные карты с опозданием, поэтому дополнительно
+    считаем карты этой серии, которые бот сам видел в эфире (seen: series_id -> {match_id: время})."""
     if not series_id:
         return None
-    done = [m for m in recent if m.get("series_id") == series_id and m.get("match_id") != match_id]
-    return len(done) + 1
+    done = {m.get("match_id") for m in recent if m.get("series_id") == series_id and m.get("match_id") != match_id}
+    mine = {int(x) for x in (seen or {}).get(str(series_id), {}) if int(x) < int(match_id)}
+    return len(done | mine) + 1
 
 
 def pct(x):
@@ -388,6 +392,10 @@ def main():
     settle(b, st["chat"])
     live = od("/live") or []
     games = [g for g in live if g.get("league_id") and g.get("team_name_radiant") and g.get("team_name_dire")]
+    seen = st.setdefault("series", {})  # какие карты каждой серии бот видел в эфире
+    for g in games:
+        if g.get("series_id") and g.get("match_id"):
+            seen.setdefault(str(g["series_id"]), {}).setdefault(str(g["match_id"]), int(time.time()))
     recent = None
     sent_now = 0
     skipped = 0
@@ -418,7 +426,7 @@ def main():
             continue
         if recent is None:
             recent = od("/proMatches") or []
-        map_no = map_number(g.get("series_id"), g.get("match_id"), recent)
+        map_no = map_number(g.get("series_id"), g.get("match_id"), recent, seen)
         text = message(model, g, rad, dire, map_no)
         kills0 = model.totals(rad + dire).get("kills")
         target = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
