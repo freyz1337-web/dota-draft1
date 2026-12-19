@@ -116,7 +116,49 @@ def db():
     con.execute("create table if not exists pro_results(match_id integer primary key, start_time integer,"
                 " radiant_win integer, radiant_team_id integer, dire_team_id integer, radiant_name text,"
                 " dire_name text, league text, series_type integer)")
+    for table, col in (("pro_results", "duration"), ("pro_results", "kills_r"), ("pro_results", "kills_d"),
+                       ("pro_results", "series_id"), ("matches", "duration"), ("matches", "kills")):
+        cols = [r[1] for r in con.execute(f"pragma table_info({table})")]
+        if col not in cols:
+            con.execute(f"alter table {table} add column {col} integer")
     return con
+
+
+RESULT_SQL = ("insert into pro_results(match_id, start_time, radiant_win, radiant_team_id, dire_team_id, radiant_name,"
+              " dire_name, league, series_type, duration, kills_r, kills_d, series_id) values(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+              " on conflict(match_id) do update set duration=excluded.duration, kills_r=excluded.kills_r,"
+              " kills_d=excluded.kills_d, series_id=excluded.series_id where pro_results.duration is null")
+
+
+def result_row(m):
+    return (m["match_id"], m["start_time"], int(m["radiant_win"]), m.get("radiant_team_id"), m.get("dire_team_id"),
+            m.get("radiant_name"), m.get("dire_name"), m.get("league_name"), m.get("series_type"), m.get("duration"),
+            m.get("radiant_score"), m.get("dire_score"), m.get("series_id"))
+
+
+def backfill_totals(con, since):
+    """Докачать длительность и фраги для уже сохранённых про-матчей текущего патча (один раз)."""
+    missing = con.execute("select count(*) from pro_results where start_time>=? and duration is null", (since,)).fetchone()[0]
+    if missing:
+        cursor = None
+        for _ in range(60):
+            page = get("/proMatches", {"less_than_match_id": cursor} if cursor else None)
+            if not page:
+                break
+            for m in page:
+                if m.get("radiant_win") is not None:
+                    con.execute(RESULT_SQL, result_row(m))
+            con.commit()
+            cursor = min(m["match_id"] for m in page)
+            if min(m["start_time"] for m in page) < since:
+                break
+    # перенести длительность и фраги в таблицу матчей с героями
+    con.execute("update matches set duration=(select duration from pro_results p where p.match_id=matches.match_id),"
+                " kills=(select kills_r+kills_d from pro_results p where p.match_id=matches.match_id)"
+                " where source='pro' and duration is null")
+    con.commit()
+    left = con.execute("select count(*) from pro_results where start_time>=? and duration is null", (since,)).fetchone()[0]
+    print("длительность и фраги: не хватало", missing, "осталось", left)
 
 
 def collect_results(con, since=None):
@@ -132,11 +174,9 @@ def collect_results(con, since=None):
         for m in page:
             if m.get("radiant_win") is None:
                 continue
-            cur = con.execute("insert or ignore into pro_results values(?,?,?,?,?,?,?,?,?)",
-                              (m["match_id"], m["start_time"], int(m["radiant_win"]),
-                               m.get("radiant_team_id"), m.get("dire_team_id"), m.get("radiant_name"),
-                               m.get("dire_name"), m.get("league_name"), m.get("series_type")))
-            new += cur.rowcount
+            known = con.execute("select 1 from pro_results where match_id=?", (m["match_id"],)).fetchone()
+            con.execute(RESULT_SQL, result_row(m))
+            new += 0 if known else 1
         con.commit()
         added += new
         cursor = min(m["match_id"] for m in page)
@@ -171,9 +211,11 @@ def collect_pro(con, since):
             dire = [p["hero_id"] for p in d["players"] if not p.get("isRadiant")]
             if len(rad) != 5 or len(dire) != 5 or 0 in rad + dire:
                 continue
-            con.execute("insert or ignore into matches values(?,?,?,?,?,?,?)",
+            kills = (d.get("radiant_score") or 0) + (d.get("dire_score") or 0) if d.get("radiant_score") is not None else None
+            con.execute("insert or ignore into matches(match_id, start_time, radiant_win, radiant, dire, source, rank_tier,"
+                        " duration, kills) values(?,?,?,?,?,?,?,?,?)",
                         (m["match_id"], m["start_time"], int(d["radiant_win"]),
-                         json.dumps(rad), json.dumps(dire), "pro", None))
+                         json.dumps(rad), json.dumps(dire), "pro", None, d.get("duration"), kills))
             have.add(m["match_id"])
             added += 1
             if added >= MAX_PRO:
@@ -201,9 +243,10 @@ def collect_public(con, since):
             dire = hero_ids(m["dire_team"])
             if len(rad) != 5 or len(dire) != 5:
                 continue
-            cur = con.execute("insert or ignore into matches values(?,?,?,?,?,?,?)",
+            cur = con.execute("insert or ignore into matches(match_id, start_time, radiant_win, radiant, dire, source,"
+                              " rank_tier, duration, kills) values(?,?,?,?,?,?,?,?,?)",
                               (m["match_id"], m["start_time"], int(m["radiant_win"]),
-                               json.dumps(rad), json.dumps(dire), "public", m.get("avg_rank_tier")))
+                               json.dumps(rad), json.dumps(dire), "public", m.get("avg_rank_tier"), m.get("duration"), None))
             added += cur.rowcount
         con.commit()
         if min(m["start_time"] for m in page) < since:
@@ -340,7 +383,7 @@ def main():
     if not any(p["name"] == SINCE_PATCH for p in pl):
         pl.append({"name": SINCE_PATCH, "ts": since})
         pl.sort(key=lambda p: p["ts"])
-    for fn in (collect_results, collect_pro, collect_public):
+    for fn in (collect_results, backfill_totals, collect_pro, collect_public):
         try:
             fn(con, since)
         except Exception as e:  # сбой в одном источнике не должен терять остальное
