@@ -1,5 +1,67 @@
 {
-"bets": [],
+"bets": [
+{
+"match_id": "9154329659",
+"t": 1797683884,
+"rad": "lizok_ssk Team",
+"dire": "Stray228 Team",
+"map": 1,
+"patch": "7.42a",
+"game_time": 83,
+"heroes_r": [
+"Pangolier",
+"Snapfire",
+"Kez",
+"Warlock",
+"Dark Willow"
+],
+"heroes_d": [
+"Terrorblade",
+"Witch Doctor",
+"Windranger",
+"Abaddon",
+"Earthshaker"
+],
+"id": "9154329659-kills",
+"strategy": "kills",
+"pick": "under",
+"line": 57.5,
+"pred": 52.5,
+"stake": 10.0,
+"result": null,
+"profit": null
+},
+{
+"match_id": "9154329659",
+"t": 1797683884,
+"rad": "lizok_ssk Team",
+"dire": "Stray228 Team",
+"map": 1,
+"patch": "7.42a",
+"game_time": 83,
+"heroes_r": [
+"Pangolier",
+"Snapfire",
+"Kez",
+"Warlock",
+"Dark Willow"
+],
+"heroes_d": [
+"Terrorblade",
+"Witch Doctor",
+"Windranger",
+"Abaddon",
+"Earthshaker"
+],
+"id": "9154329659-win",
+"strategy": "win",
+"pick": "dire",
+"p": 0.5729,
+"stake": 10.0,
+"result": null,
+"profit": null
+}
+],
 "rules": {
 "start_bank": 1000.0,
 "stake": 0.01,
@@ -8,5 +70,5 @@
 "win_edge": 0.54,
 "max_game_time": 600
 },
-"updated": 1797682703
+"updated": 1797683884
 }
