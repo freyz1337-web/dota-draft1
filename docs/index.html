@@ -200,7 +200,7 @@ function bets(){
     const pl=document.createElementNS(svg.namespaceURI,"polyline");pl.setAttribute("points",pts.map((v,i)=>sx(i)+","+sy(v)).join(" "));pl.setAttribute("fill","none");pl.setAttribute("stroke",acc>=start?"var(--rad)":"var(--dir)");pl.setAttribute("stroke-width","2.5");pl.setAttribute("vector-effect","non-scaling-stroke");svg.appendChild(pl);
     c.appendChild(svg);c.appendChild(el("div","Банк после каждой ставки","note"));
   }
-  $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы — Oddin (бот берёт их сам, если с реального начала игры прошло не больше "+(R.max_real_minutes||10)+" мин с учётом задержки трансляции) или Parik24 (ты присылаешь их боту). Ставка — "+Math.round((R.stake||0.01)*100)+"% от текущего банка. "
+  $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы — Oddin (бот берёт их сам) или Parik24 (ты присылаешь их боту). Ставка — "+(R.stake_usd?"$"+R.stake_usd+" всегда":Math.round((R.stake||0.01)*100)+"% от текущего банка")+". "
     +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при этом кэфе это выгодно."
       :"Победа: модель берёт шанс из кэфов букмекера (они учитывают силу команд), добавляет поправку на драфт и ставит, если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%.")
     +" Звёздочкой отмечены первые ставки по условному кэфу 1.85.";

@@ -26,7 +26,7 @@ S = requests.Session()
 BETS_FILE = "docs/live_bets.json"
 RULES = {
     "start_bank": 1000.0,      # стартовый банк каждой стратегии, $
-    "stake": 0.01,             # ставка — 1% от текущего банка
+    "stake_usd": 10,           # ставка — всегда $10
     "win_ev": 0.03,            # победа: ставим, если ожидание по твоим кэфам П1/П2 от +3%
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
@@ -158,7 +158,7 @@ def make_bet(b, target, model, strategy, **kw):
         return None
     if old:
         b["bets"].remove(old)
-    stake = round(bank(b, strategy) * RULES["stake"], 2)
+    stake = float(RULES["stake_usd"])
     b["bets"].append(dict({"id": f"{target['match_id']}-{strategy}", "match_id": target["match_id"], "t": int(time.time()),
                            "rad": target["rad"], "dire": target["dire"], "map": target.get("map"), "patch": model.patch,
                            "strategy": strategy, "source": "Parik24", "stake": stake, "result": None, "profit": None}, **kw))
