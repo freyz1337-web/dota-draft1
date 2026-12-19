@@ -70,11 +70,9 @@
 "start_bank": 1000.0,
 "stake": 0.01,
 "win_ev": 0.03,
-"max_spread": 0.15,
 "kills_edge": 4,
 "kills_odds_default": 1.85,
-"reply_minutes": 30,
-"max_game_time": 600
+"reply_minutes": 30
 },
-"updated": 1797686567
+"updated": 1797687607
 }
