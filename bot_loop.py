@@ -1,0 +1,89 @@
+"""Запуск Telegram-бота на своём компьютере: проверка матчей раз в минуту.
+
+Запускай через start_bot.bat (Windows). Бот работает, пока открыто окно.
+Ставки сохраняются в docs/live_bets.json и отправляются на GitHub, чтобы их было видно на сайте.
+"""
+import os
+import subprocess
+import sys
+import time
+import traceback
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.chdir(HERE)
+INTERVAL = 60          # секунд между проверками (чаще нельзя: лимит бесплатного OpenDota)
+PULL_EVERY = 10 * 60   # раз в 10 минут забираем свежую статистику героев с GitHub
+LOCK = os.path.join(HERE, ".state", "bot.lock")
+
+
+def log(*a):
+    print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        log("git", " ".join(args), "->", (r.stderr or r.stdout).strip()[:300])
+    return r.returncode == 0
+
+
+def token():
+    t = os.environ.get("TELEGRAM_TOKEN")
+    if not t and os.path.exists("bot_token.txt"):
+        t = open("bot_token.txt", encoding="utf-8-sig").read().strip()
+    return t
+
+
+def single_instance():
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    if os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 3 * INTERVAL:
+        log("Похоже, бот уже запущен в другом окне. Закрой лишнее окно.")
+        sys.exit(1)
+
+
+def push_bets():
+    changed = subprocess.run(["git", "diff", "--quiet", "--", "docs/live_bets.json"]).returncode != 0
+    untracked = subprocess.run(["git", "ls-files", "--error-unmatch", "docs/live_bets.json"], capture_output=True).returncode != 0
+    if changed or untracked:
+        git("add", "docs/live_bets.json")
+        if git("commit", "-q", "-m", "live bets"):
+            for _ in range(3):
+                if git("pull", "--rebase", "-q") and git("push", "-q"):
+                    log("ставки отправлены на сайт")
+                    return
+                time.sleep(5)
+
+
+def main():
+    t = token()
+    if not t:
+        log("Нет токена Telegram. Запусти start_bot.bat ещё раз и вставь токен.")
+        sys.exit(1)
+    os.environ["TELEGRAM_TOKEN"] = t
+    single_instance()
+    git("config", "user.name", "live-bot")
+    git("config", "user.email", "live-bot@users.noreply.github.com")
+    git("pull", "--rebase", "-q")
+    import live  # импорт после установки токена
+    log("Бот запущен. Проверка турнирных матчей раз в минуту. Чтобы остановить, закрой это окно.")
+    last_pull = time.time()
+    while True:
+        open(LOCK, "w").write(str(time.time()))
+        try:
+            live.main()
+        except Exception:
+            log("ошибка при проверке матчей:")
+            traceback.print_exc()
+        try:
+            push_bets()
+            if time.time() - last_pull > PULL_EVERY:
+                git("pull", "--rebase", "-q")
+                last_pull = time.time()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main()

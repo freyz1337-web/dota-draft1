@@ -20,3 +20,10 @@ MIN_RANK (70 = Divine 0 и выше), MAX_PRO, MAX_PUB_PAGES. Ключ OpenDota 
 
 ## Важно
 Оценка драфта на сайте строится по винрейтам героев и не является прогнозом для ставок.
+
+## Telegram-бот на своём компьютере (Windows)
+1. Установи Python (python.org, при установке галочка «Add python.exe to PATH») и Git (git-scm.com, всё по умолчанию).
+2. Открой командную строку и выполни: `git clone https://github.com/freyz1337-web/dota-draft1 C:\dota-bot`
+3. Открой папку `C:\dota-bot` и запусти `start_bot.bat`. При первом запуске вставь токен бота (он сохранится в `bot_token.txt` только на компьютере).
+4. Напиши боту в Telegram любое сообщение — он ответит «Бот подключён».
+5. Автозапуск: Win+R → `shell:startup` → положи туда ярлык на `start_bot.bat`.

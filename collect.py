@@ -468,7 +468,6 @@ def export(con, pl, names, since, elo_state=None, bets=None):
         "model": model_check(rows_m),
         "draft": draft_fit(stats, fit_rows),
         "elo": {k: v for k, v in (elo_state or elo(con, pl, since)).items() if not k.startswith("_")},
-        "bets": bets,
     }
 
 
@@ -490,13 +489,7 @@ def main():
     names = {str(h["id"]): h["localized_name"] for h in (get("/heroes") or [])}
     elo_state = elo(con, pl, since)
     bets = None
-    try:
-        import odds
-        bets = odds.update(con, elo_state["_ratings"])
-    except Exception as e:  # ставки не должны ломать остальное обновление
-        import traceback
-        traceback.print_exc()
-        print("ошибка в ставках - продолжаю:", e)
+    con.execute("drop table if exists bets")  # прематч-ставки убраны: ставим только по готовым пикам (live.py)
     con.commit()
     os.makedirs("docs", exist_ok=True)
     if not names and os.path.exists(OUT):
