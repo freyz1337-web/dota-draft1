@@ -13,6 +13,7 @@ import time
 
 import requests
 
+import oddin
 import polymarket
 from draft_model import Model, strength
 
@@ -30,6 +31,7 @@ RULES = {
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
     "reply_minutes": 30,       # кэфы можно прислать в течение 30 минут после драфта
+    "max_real_minutes": 10,    # авто-ставка по кэфам Oddin, только если с реального начала игры прошло не больше 10 мин
 }
 
 
@@ -163,7 +165,7 @@ def make_bet(b, target, model, strategy, **kw):
     return stake
 
 
-def judge_kills(b, target, model, line, odds):
+def judge_kills(b, target, model, line, odds, source="Parik24"):
     pred = target["pred"]
     dev = pred - line
     side = "over" if dev > 0 else "under"
@@ -183,13 +185,13 @@ def judge_kills(b, target, model, line, odds):
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}")
     else:
-        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o)
+        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o, source=source)
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
                    else "По этой карте ставка на тотал уже рассчитана.")
     return out
 
 
-def judge_win(b, target, model, o1, o2):
+def judge_win(b, target, model, o1, o2, source="Parik24"):
     """Кэфы букмекера уже учитывают силу команд; модель добавляет к ним поправку на драфт."""
     e = html.escape
     p1_book = (1 / o1) / (1 / o1 + 1 / o2)                      # шанс первой команды по букмекеру, без маржи
@@ -205,9 +207,32 @@ def judge_win(b, target, model, o1, o2):
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}")
     else:
-        stake = make_bet(b, target, model, "win", pick=pick, odds=o, p=round(p1 if pick == "radiant" else 1 - p1, 4))
+        stake = make_bet(b, target, model, "win", pick=pick, odds=o, p=round(p1 if pick == "radiant" else 1 - p1, 4),
+                         source=source)
         out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
                    else "По этой карте ставка на победу уже рассчитана.")
+    return out
+
+
+def auto_bets(b, model, g, target):
+    """Кэфы Oddin (OddiWire) на эту карту: решение и виртуальная ставка без ручного ввода."""
+    e = html.escape
+    q = oddin.map_odds(target["rad"], target["dire"], target.get("map"))
+    if "error" in q:
+        return [f"Кэфы Oddin: {e(q['error'])}. Можешь прислать кэфы с Parik24 ответом на это сообщение."]
+    real = (g.get("game_time") or 0) + (g.get("delay") or 0)
+    head = ["<b>Кэфы Oddin" + (" (live)" if q.get("live") else "") + ":</b>"
+            + (f" тотал {q['kills'][0]} (ТБ {q['kills'][1]} / ТМ {q['kills'][2]})" if q.get("kills") else "")
+            + (f"; П1 {q['win'][0]} / П2 {q['win'][1]}" if q.get("win") else "")]
+    if real > RULES["max_real_minutes"] * 60:
+        return head + [f"⏳ Ставки не делаются: на самом деле игра идёт уже ~{real // 60} мин "
+                       f"(задержка трансляции {(g.get('delay') or 0) // 60} мин) — линия уже учитывает ход игры."]
+    out = head
+    if q.get("kills"):
+        line, po, pu = q["kills"]
+        out += judge_kills(b, target, model, line, [po, pu], source="Oddin")
+    if q.get("win"):
+        out += judge_win(b, target, model, q["win"][0], q["win"][1], source="Oddin")
     return out
 
 
@@ -390,22 +415,24 @@ def main():
             recent = od("/proMatches") or []
         map_no = map_number(g.get("series_id"), g.get("match_id"), recent)
         text = message(model, g, rad, dire, map_no)
+        kills0 = model.totals(rad + dire).get("kills")
+        target = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
+                  "rad": g.get("team_name_radiant") or "Radiant", "dire": g.get("team_name_dire") or "Dire",
+                  "pred": kills0["pred"] if kills0 else None, "p_draft": model.win_prob(rad, dire)}
+        if kills0:
+            text += "\n\n" + "\n".join(auto_bets(b, model, g, target))
         if on_pm is None:
             text = "⚠️ <i>Не удалось проверить, есть ли этот матч на Polymarket (сайт не ответил) — присылаю на всякий случай.</i>\n\n" + text
         res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML", disable_web_page_preview=True)
         if res.get("ok"):
             st["sent"][mid] = time.time()
             sent_now += 1
-            kills = model.totals(rad + dire).get("kills")
-            if kills:
+            if kills0:
                 mid_tg = res["result"]["message_id"]
-                st["msgs"][str(mid_tg)] = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
-                                           "rad": g.get("team_name_radiant") or "Radiant",
-                                           "dire": g.get("team_name_dire") or "Dire", "pred": kills["pred"],
-                                           "p_draft": model.win_prob(rad, dire)}
+                st["msgs"][str(mid_tg)] = target
                 st["last_msg"] = mid_tg
     if st.pop("test", False):
-        pm = polymarket.status()
+        pm = polymarket.status() + ". OddiWire: " + oddin.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
            f"Polymarket {pm}. Отправлено сейчас: {sent_now}, пропущено (нет на Polymarket): {skipped}.")
     print(time.strftime("%H:%M:%S"), f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, "
