@@ -284,6 +284,10 @@ def message(model, g, rad, dire, map_no):
     p = model.win_prob(rad, dire)
     fav, pf = (rn, p) if p >= 0.5 else (dn, 1 - p)
     lines = [f"<b>{e(rn)} — {e(dn)}</b>" + (f", карта {map_no}" if map_no else "")]
+    gt = g.get("game_time") or 0
+    delay = g.get("delay") or 0
+    if gt > 0 or delay:
+        lines.append(f"<i>Игра идёт {gt // 60} мин" + (f"; турнир показывает матч с задержкой {delay // 60} мин" if delay else "") + "</i>")
     lines.append(f"{e(rn)}: " + e(", ".join(name(h) for h in rad)))
     lines.append(f"{e(dn)}: " + e(", ".join(name(h) for h in dire)))
     lines.append("")
@@ -378,12 +382,6 @@ def main():
             st["sent"][mid] = time.time()
             continue
         on_pm = polymarket.has_match(g.get("team_name_radiant"), g.get("team_name_dire"))
-        if on_pm is None:  # Polymarket недоступен — не знаем, есть ли матч; предупреждаем раз в 3 часа
-            if time.time() - st.get("pm_warned", 0) > 3 * 3600:
-                tg("sendMessage", chat_id=st["chat"], text="⚠️ Не могу получить список матчей с Polymarket — "
-                   "пока он недоступен, матчи не присылаю. Проверю снова через несколько минут.")
-                st["pm_warned"] = time.time()
-            continue
         if on_pm is False:  # матча нет на Polymarket — не присылаем
             st["sent"][mid] = time.time()
             skipped += 1
@@ -392,6 +390,8 @@ def main():
             recent = od("/proMatches") or []
         map_no = map_number(g.get("series_id"), g.get("match_id"), recent)
         text = message(model, g, rad, dire, map_no)
+        if on_pm is None:
+            text = "⚠️ <i>Не удалось проверить, есть ли этот матч на Polymarket (сайт не ответил) — присылаю на всякий случай.</i>\n\n" + text
         res = tg("sendMessage", chat_id=st["chat"], text=text, parse_mode="HTML", disable_web_page_preview=True)
         if res.get("ok"):
             st["sent"][mid] = time.time()
@@ -408,7 +408,8 @@ def main():
         pm = polymarket.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
            f"Polymarket {pm}. Отправлено сейчас: {sent_now}, пропущено (нет на Polymarket): {skipped}.")
-    print(f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, пропущено (нет на Polymarket): {skipped}")
+    print(time.strftime("%H:%M:%S"), f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, "
+          f"пропущено (нет на Polymarket): {skipped}, Polymarket {polymarket.status()}")
     save_bets(b)
     save_state(st)
 

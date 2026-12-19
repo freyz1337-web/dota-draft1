@@ -84,7 +84,8 @@ def pairs():
             _cache["errors"].pop(name, None)
         except Exception as e:
             _cache["errors"][name] = str(e)[:100]
-            _cache["down_until"][name] = now + 30 * 60  # недоступный источник не дёргаем полчаса
+            # Polymarket US обычно доступен — повторяем через 2 минуты; .com в Польше заблокирован — раз в полчаса
+            _cache["down_until"][name] = now + (2 * 60 if name == "Polymarket US" else 30 * 60)
             print(f"{name} недоступен:", e)
     _cache.update(t=now, pairs=out if ok else None, sources=ok)
     return _cache["pairs"]
@@ -101,5 +102,5 @@ def has_match(team_r, team_d):
 
 def status():
     if _cache["pairs"] is None:
-        return "недоступен"
+        return "недоступен (" + "; ".join(f"{k}: {v}" for k, v in _cache["errors"].items()) + ")"
     return f"доступен ({', '.join(_cache['sources'])}), матчей Dota 2 на рынке: {len({(a, b) for a, b, _ in _cache['pairs']})}"
