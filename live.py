@@ -230,6 +230,8 @@ def auto_bets(b, model, g, target):
         out += judge_kills(b, target, model, line, [po, pu], source="Oddin")
     if q.get("win"):
         out += judge_win(b, target, model, q["win"][0], q["win"][1], source="Oddin")
+    for x in out:  # подробности — только в окно бота, не в Telegram
+        print("   ", re.sub(r"<[^>]+>", "", x))
     return [x for x in out if x.startswith("✅")] or ["Не ставим."]  # пишем только то, что ставим
 
 
