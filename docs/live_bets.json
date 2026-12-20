@@ -104,6 +104,24 @@
 "odds": 1.8,
 "actual_kills": 40,
 "winner": "radiant"
+},
+{
+"id": "9158003702-kills",
+"match_id": "9158003702",
+"t": 1797794835,
+"rad": "Zero Tenacity",
+"dire": "4Pirates",
+"map": 3,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 59.5,
+"pred": 67.2,
+"odds": 1.85
 }
 ],
 "rules": {
@@ -114,5 +132,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1797789463
+"updated": 1797794835
 }
