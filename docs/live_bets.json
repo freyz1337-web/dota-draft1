@@ -124,6 +124,23 @@
 "odds": 1.85,
 "actual_kills": 58,
 "winner": "radiant"
+},
+{
+"id": "9159752973-win",
+"match_id": "9159752973",
+"t": 1797870061,
+"rad": "MODUS",
+"dire": "Yellow Submarine",
+"map": 1,
+"patch": "7.42a",
+"strategy": "win",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "dire",
+"odds": 1.65,
+"p": 0.637
 }
 ],
 "rules": {
@@ -134,5 +151,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1797797066
+"updated": 1797870062
 }
