@@ -163,6 +163,24 @@
 "odds": 1.8,
 "actual_kills": 48,
 "winner": "radiant"
+},
+{
+"id": "9164210234-kills",
+"match_id": "9164210234",
+"t": 1798050732,
+"rad": "Zero Tenacity",
+"dire": "MODUS",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 58.5,
+"pred": 62.6,
+"odds": 1.68
 }
 ],
 "rules": {
@@ -173,5 +191,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1797876342
+"updated": 1798050733
 }
