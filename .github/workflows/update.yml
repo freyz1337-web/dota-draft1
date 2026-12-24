@@ -21,6 +21,6 @@ jobs:
       - run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          git add data.sqlite docs/data.json patches.json
+          git add data.sqlite docs/data.json docs/kills.json history patches.json
           git commit -m "update data" || exit 0
           for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done

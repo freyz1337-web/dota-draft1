@@ -2,8 +2,11 @@
 
 Используется Telegram-ботом. Если меняешь формулы здесь, поменяй и в docs/index.html.
 """
+import json
 import math
+import os
 
+KILLS_FILE = "docs/kills.json"  # модель фрагов (kills_model.py): герои + команды + игроки + лига
 K = 30  # сила сглаживания: при K играх у героя про-статистика и опора весят одинаково
 
 
@@ -13,6 +16,10 @@ def sm(w, g):
 
 class Model:
     def __init__(self, data, patch=None):
+        try:
+            self.kills = json.load(open(KILLS_FILE, encoding="utf-8")) if os.path.exists(KILLS_FILE) else data.get("kills")
+        except ValueError:
+            self.kills = data.get("kills")
         self.data = data
         self.patch = patch or data["patches"][0]
         st = data["stats"].get(self.patch, {})
@@ -54,12 +61,30 @@ class Model:
         d, n = raw(self.hero(hid, "pro"), mean_pro) if mean_pro is not None else (0.0, 0)
         return (d + K * prior) / (n + K)
 
-    def totals(self, heroes):
+    def kills_pred(self, heroes, ctx=None):
+        """Прогноз фрагов: среднее + поправки героев, а если известны — команд, игроков и лиги.
+        ctx = {"teams": [id, id], "players": [id…], "leagues": [id]}"""
+        m = self.kills
+        pred = m["base"] + sum(m["heroes"].get(str(h), 0) for h in heroes)
+        known = 0
+        for kind in ("teams", "players", "leagues"):
+            for k in (ctx or {}).get(kind) or []:
+                c = m.get(kind, {}).get(str(k))
+                known += c is not None and kind != "leagues"
+                pred += c or 0
+        dev = abs(pred - m["base"])
+        bs = (m.get("check") or {}).get("buckets" if known >= 3 else "buckets_hero", [])
+        hist = next((b for b in bs if b["lo"] <= dev and (b["hi"] is None or dev < b["hi"])), None)
+        return {"pred": pred, "mean": m["base"], "ok": True, "hist": hist, "known": known}
+
+    def totals(self, heroes, ctx=None):
         """Ожидаемые время (мин) и фраги по 10 героям; None, если данных мало."""
         out = {}
+        if self.kills:
+            out["kills"] = self.kills_pred(heroes, ctx)
         for key, i_sum, i_n in (("dur", 2, 3), ("kills", 4, 5)):
             t = self.tot.get(key)
-            if not t:
+            if not t or key in out:
                 continue
             mp = (self.pro or {}).get(key + "_mean")
             mq = (self.pub or {}).get(key + "_mean")

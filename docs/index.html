@@ -64,7 +64,7 @@ th.s{cursor:pointer}
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
 <section id="t-bets">
-<div class="bar"><label>Стратегия <select id="bst"><option value="kills">Тотал фрагов на карту</option><option value="win">Победа на карте</option></select></label></div>
+<div class="bar"><label>Стратегия <select id="bst"><option value="kills2">Тотал — новая модель (с 24.12)</option><option value="kills">Тотал — все ставки</option><option value="win">Победа на карте</option></select></label></div>
 <div class="card">
 <h2>Виртуальный банк</h2>
 <div class="kpis" id="bk"></div>
@@ -183,8 +183,8 @@ let LB=null;
 function bets(){
   const k=$("bk");k.textContent="";
   if(!LB||!LB.bets){k.textContent="Ставок пока нет. Бот делает их по готовым пикам турнирных матчей.";return}
-  const R=LB.rules||{}, st=$("bst").value, start=R.start_bank||1000, odds=R.odds||1.85;
-  const all=LB.bets.filter(b=>b.strategy===st).sort((a,b)=>a.t-b.t);
+  const R=LB.rules||{}, sel=$("bst").value, st=sel==="win"?"win":"kills", start=R.start_bank||1000, odds=R.odds||1.85;
+  const all=LB.bets.filter(b=>b.strategy===st&&(sel!=="kills2"||b.v>=2)).sort((a,b)=>a.t-b.t);
   const done=all.filter(b=>b.result&&b.result!=="void"), open=all.filter(b=>!b.result);
   const profit=done.reduce((s,b)=>s+(b.profit||0),0), staked=done.reduce((s,b)=>s+b.stake,0), won=done.filter(b=>b.result==="win").length;
   const bank=start+profit;
@@ -201,7 +201,7 @@ function bets(){
     c.appendChild(svg);c.appendChild(el("div","Банк после каждой ставки","note"));
   }
   $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы — Oddin (бот берёт их сам) или Parik24 (ты присылаешь их боту). Ставка — "+(R.stake_usd?"$"+R.stake_usd+" всегда":Math.round((R.stake||0.01)*100)+"% от текущего банка")+". "
-    +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при этом кэфе это выгодно. Шанс считается осторожно: прогноз сдвигается к линии букмекера (с 24.12)."
+    +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при этом кэфе это выгодно. Прогноз учитывает героев, команды, игроков и лигу, а затем осторожно сдвигается к линии букмекера."
       :"Победа: модель берёт шанс из кэфов букмекера (они учитывают силу команд), добавляет поправку на драфт и ставит, если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%.")
     +" Звёздочкой отмечены первые ставки по условному кэфу 1.85.";
   const what=b=>b.strategy==="kills"?(b.pick==="over"?"ТБ ":"ТМ ")+b.line:"Победа "+(b.pick==="radiant"?b.rad:b.dire);
@@ -297,7 +297,7 @@ function thresholds(){
   const t=$("thr");if(!t)return;t.textContent="";
   const dr=D.draft||{}, T=dr.totals||{};
   const add=(name,list,fmt)=>(list||[]).forEach(b=>t.appendChild(row([[name,"l"],[fmt(b),"l"],[b.n],[b.hit==null?"—":pct(b.hit),b.hit!=null&&b.n>=30&&b.hit>=0.6?"ok":""]])));
-  add("Тотал фрагов",T.kills&&T.kills.buckets,b=>b.hi==null?"от "+b.lo+" фрагов от среднего":b.lo+"–"+b.hi+" фрагов");
+  add("Тотал фрагов",D.kills?D.kills.check.buckets:T.kills&&T.kills.buckets,b=>b.hi==null?"от "+b.lo+" фрагов от среднего":b.lo+"–"+b.hi+" фрагов");
   add("Тотал времени",T.dur&&T.dur.buckets,b=>b.hi==null?"от "+b.lo/60+" мин от среднего":b.lo/60+"–"+b.hi/60+" мин");
   add("Победа по драфту",dr.buckets,b=>Math.round(b.lo*100)+"–"+Math.round(b.hi*100)+"% у фаворита");
 }
@@ -312,8 +312,11 @@ function table(){
 // тоталы: та же логика, что в draft_model.py
 function totalsPred(ids){
   const st=D.stats[$("patch").value]||{}, pro=st.pro, pub=st.public, T=(D.draft||{}).totals||{}, out={};
+  const KM=D.kills;
+  if(KM){const pred=ids.reduce((s,id)=>s+(KM.heroes[id]||0),KM.base), dev=Math.abs(pred-KM.base);
+    out.kills={pred,mean:KM.base,ok:true,hist:((KM.check||{}).buckets_hero||[]).find(b=>b.lo<=dev&&(b.hi==null||dev<b.hi))}}
   [["dur",2,3],["kills",4,5]].forEach(([key,iS,iN])=>{
-    const t=T[key];if(!t)return;
+    const t=T[key];if(!t||out[key])return;
     const mp=pro?pro[key+"_mean"]:null, mq=pub?pub[key+"_mean"]:null, base=mp!=null?mp:mq;
     if(base==null)return;
     let sum=0;
@@ -334,7 +337,7 @@ function totalsPred(ids){
 // Совет по кэфам букмекера — та же логика, что в Telegram-боте (live.py: judge_kills, judge_win)
 const WIN_EV=0.03, KILLS_EDGE=4;
 const num=v=>{const n=parseFloat(String(v||"").replace(",","."));return isFinite(n)?n:null};
-const KILLS_TRUST=0.5, KILLS_SD=16;
+const KILLS_TRUST=0.5, KILLS_SD_K=0.27;
 function ncdf(z){ // функция нормального распределения для z>=0
   const t=1/(1+0.2316419*z);
   return 1-Math.exp(-z*z/2)/Math.sqrt(2*Math.PI)*t*(0.319381530+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
@@ -346,7 +349,7 @@ function advice(pRad,T){
   if(line!=null&&line>=10&&T&&T.kills){
     const pred=T.kills.pred, dev=pred-line, side=dev>0?"ТБ":"ТМ";
     const o=dev>0?(oo||ou||1.85):(ou||oo||1.85);
-    const fair=line+KILLS_TRUST*dev, hit=ncdf(Math.abs(fair-line)/KILLS_SD), ev=hit*o-1;
+    const fair=line+KILLS_TRUST*dev, hit=ncdf(Math.abs(fair-line)/(KILLS_SD_K*fair)), ev=hit*o-1;
     const ok=Math.abs(dev)>=KILLS_EDGE&&ev>0;
     box("Тотал фрагов",["Линия "+line+", модель ждёт ~"+Math.round(pred)+" фрагов → "+side+" "+line+" (отклонение "+Math.abs(dev).toFixed(1)+")",
       "С поправкой на линию ждём ~"+fair.toFixed(1)+" → шанс "+side+" "+pct(hit)+", кэф "+o+" → ожидание "+(ev>=0?"+":"")+(ev*100).toFixed(1)+"%"],

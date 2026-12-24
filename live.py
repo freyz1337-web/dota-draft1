@@ -31,7 +31,8 @@ RULES = {
     "win_ev": 0.03,            # победа: ставим, если ожидание по твоим кэфам П1/П2 от +3%
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_trust": 0.5,        # насколько верим своему прогнозу против линии: 0.5 — берём середину между ними
-    "kills_sd": 16,            # обычный разброс фрагов вокруг прогноза (по прошлым картам)
+    "kills_sd_k": 0.27,        # обычный разброс фрагов: 27% от прогноза (по прошлым картам)
+    "kills_model": 2,          # версия модели тоталов: 2 — герои + команды + игроки + лига (с 24.12.2026)
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
     "reply_minutes": 30,       # кэфы можно прислать в течение 30 минут после драфта
 }
@@ -100,7 +101,7 @@ def map_number(series_id, match_id, recent, seen=None):
     считаем карты этой серии, которые бот сам видел в эфире (seen: series_id -> {match_id: время})."""
     if not series_id:
         return None
-    done = {m.get("match_id") for m in recent if m.get("series_id") == series_id and m.get("match_id") != match_id}
+    done = {m.get("match_id") for m in recent if m.get("series_id") == series_id and str(m.get("match_id")) != str(match_id)}
     mine = {int(x) for x in (seen or {}).get(str(series_id), {}) if int(x) < int(match_id)}
     return len(done | mine) + 1
 
@@ -179,7 +180,7 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     o = (odds[0] if side == "over" else odds[1]) if len(odds) >= 2 else (odds[0] if odds else RULES["kills_odds_default"])
     # линия букмекера учитывает и то, чего мы не видим (стиль команд и т.д.), поэтому прогноз сдвигаем к ней
     fair = line + RULES["kills_trust"] * dev
-    hit = NormalDist().cdf(abs(fair - line) / RULES["kills_sd"])
+    hit = NormalDist().cdf(abs(fair - line) / (RULES["kills_sd_k"] * fair))
     ev = hit * o - 1
     name = "ТБ" if side == "over" else "ТМ"
     out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
@@ -191,7 +192,7 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}")
     else:
-        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o, p=round(hit, 4),
+        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o, p=round(hit, 4), v=RULES["kills_model"],
                          source=source)
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
                    else "По этой карте ставка на тотал уже рассчитана.")
@@ -285,7 +286,7 @@ def settle(b, chat):
             # запасной источник: список последних про-матчей (там тоже есть победитель и фраги)
             if pro is None:
                 pro = od("/proMatches") or []
-            m = next((x for x in pro if x.get("match_id") == mid), None)
+            m = next((x for x in pro if str(x.get("match_id")) == str(mid)), None)
         if not m or m.get("radiant_win") is None or m.get("radiant_score") is None:
             print(f"   ставка {bets[0]['rad']} — {bets[0]['dire']}: OpenDota ещё не выложил результат карты, жду")
             if time.time() - bets[0]["t"] > 8 * 3600:  # результата так и нет — отменяем
@@ -314,6 +315,13 @@ def settle(b, chat):
             tg("sendMessage", chat_id=chat, text=text, parse_mode="HTML")
 
 
+def ctx_of(g):
+    """Команды, игроки и лига матча — для модели фрагов."""
+    return {"teams": [x for x in (g.get("team_id_radiant"), g.get("team_id_dire")) if x],
+            "players": [p["account_id"] for p in g.get("players") or [] if p.get("account_id") and p.get("team") in (0, 1)],
+            "leagues": [g["league_id"]] if g.get("league_id") else []}
+
+
 def message(model, g, rad, dire, map_no):
     e = html.escape
     rn, dn = g.get("team_name_radiant") or "Radiant", g.get("team_name_dire") or "Dire"
@@ -328,7 +336,7 @@ def message(model, g, rad, dire, map_no):
         lines.append(f"Драфт примерно равный ({e(rn)} {pct(p)})")
     else:
         lines.append(f"Перевес по драфту: {e(fav)} {pct(pf)}")
-    tot = model.totals(rad + dire)
+    tot = model.totals(rad + dire, ctx_of(g))
     if tot.get("kills"):
         t = tot["kills"]
         side = "больше" if t["pred"] > t["mean"] else "меньше"
@@ -433,7 +441,9 @@ def main():
             recent = od("/proMatches") or []
         map_no = map_number(g.get("series_id"), g.get("match_id"), recent, seen)
         text = message(model, g, rad, dire, map_no)
-        kills0 = model.totals(rad + dire).get("kills")
+        kills0 = model.totals(rad + dire, ctx_of(g)).get("kills")
+        if kills0:
+            print(f"    {pair}: прогноз фрагов {kills0['pred']:.1f}, узнал команд и игроков: {kills0.get('known', 0)} из 12")
         target = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
                   "rad": g.get("team_name_radiant") or "Radiant", "dire": g.get("team_name_dire") or "Dire",
                   "pred": kills0["pred"] if kills0 else None, "p_draft": model.win_prob(rad, dire)}

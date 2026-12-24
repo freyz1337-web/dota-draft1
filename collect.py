@@ -492,10 +492,21 @@ def main():
     con.execute("drop table if exists bets")  # прематч-ставки убраны: ставим только по готовым пикам (live.py)
     con.commit()
     os.makedirs("docs", exist_ok=True)
+    try:
+        import kills_model
+        kills = kills_model.run(get)
+    except Exception as e:  # модель фрагов не обновилась — остаётся прошлая
+        import traceback
+        traceback.print_exc()
+        print("ошибка в модели фрагов:", e)
+        kills = None
+    if not kills and os.path.exists(OUT):
+        kills = json.load(open(OUT, encoding="utf-8")).get("kills")
     if not names and os.path.exists(OUT):
         names = json.load(open(OUT, encoding="utf-8")).get("heroes", {})
+    data = export(con, pl, names, since, elo_state, bets)
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(export(con, pl, names, since, elo_state, bets), f, ensure_ascii=False)
+        json.dump(dict(data, kills=kills), f, ensure_ascii=False)
     print("готово:", OUT)
 
 
