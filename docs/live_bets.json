@@ -190,8 +190,10 @@
 "stake_usd": 10,
 "win_ev": 0.03,
 "kills_edge": 4,
+"kills_trust": 0.5,
+"kills_sd": 16,
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798052378
+"updated": 1798109017
 }
