@@ -1,0 +1,23 @@
+name: Research dump (temporary)
+on:
+  push:
+    branches: [research]
+    paths: [research_dump.py]
+permissions:
+  contents: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests
+      - run: python research_dump.py 2>&1 | tee dump.log
+        env:
+          OPENDOTA_API_KEY: ${{ secrets.OPENDOTA_API_KEY }}
+      - run: |
+          git config user.name "data-bot"
+          git config user.email "data-bot@users.noreply.github.com"
+          git add -f dump.log pro_dump.jsonl.gz
+          git commit -m "research dump" && git push
+        if: always()
