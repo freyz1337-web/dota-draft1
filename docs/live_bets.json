@@ -183,6 +183,26 @@
 "odds": 1.68,
 "actual_kills": 42,
 "winner": "radiant"
+},
+{
+"id": "9165597824-kills",
+"match_id": "9165597824",
+"t": 1798118366,
+"rad": "LEGION",
+"dire": "Yellow Submarine",
+"map": 1,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 55.5,
+"pred": 59.6,
+"odds": 1.85,
+"p": 0.5522,
+"v": 2
 }
 ],
 "rules": {
@@ -196,5 +216,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798116356
+"updated": 1798118366
 }
