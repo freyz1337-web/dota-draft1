@@ -18,6 +18,6 @@ jobs:
       - run: |
           git config user.name "data-bot"
           git config user.email "data-bot@users.noreply.github.com"
-          git add -f dump.log pro_dump.jsonl.gz
+          git add -f dump.log parts
           git commit -m "research dump" && git push
         if: always()
