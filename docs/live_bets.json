@@ -268,6 +268,26 @@
 "p": 0.504,
 "actual_kills": 40,
 "winner": "radiant"
+},
+{
+"id": "9166238459-kills",
+"match_id": "9166238459",
+"t": 1798136287,
+"rad": "Legends Gaming",
+"dire": "Zero Tenacity",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "under",
+"line": 60.5,
+"pred": 55.5,
+"odds": 1.78,
+"p": 0.5639,
+"v": 2
 }
 ],
 "rules": {
@@ -281,5 +301,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798134749
+"updated": 1798136287
 }
