@@ -1,14 +1,14 @@
 name: Research dump (temporary)
 on:
   push:
-    branches: [research]
+    branches: [research2]
     paths: [research_dump.py]
 permissions:
   contents: write
 jobs:
   dump:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - run: pip install requests
