@@ -10,6 +10,7 @@ import math
 import os
 import re
 import time
+from statistics import NormalDist
 
 import requests
 
@@ -29,6 +30,8 @@ RULES = {
     "stake_usd": 10,           # ставка — всегда $10
     "win_ev": 0.03,            # победа: ставим, если ожидание по твоим кэфам П1/П2 от +3%
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
+    "kills_trust": 0.5,        # насколько верим своему прогнозу против линии: 0.5 — берём середину между ними
+    "kills_sd": 16,            # обычный разброс фрагов вокруг прогноза (по прошлым картам)
     "kills_odds_default": 1.85,  # тотал: кэф, если в сообщении указана только линия
     "reply_minutes": 30,       # кэфы можно прислать в течение 30 минут после драфта
 }
@@ -174,14 +177,13 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     dev = pred - line
     side = "over" if dev > 0 else "under"
     o = (odds[0] if side == "over" else odds[1]) if len(odds) >= 2 else (odds[0] if odds else RULES["kills_odds_default"])
-    tot = (model.data.get("draft") or {}).get("totals", {}).get("kills", {})
-    hist = next((x for x in tot.get("buckets", []) if x["lo"] <= abs(dev) and (x["hi"] is None or abs(dev) < x["hi"])), None)
-    hit = hist["hit"] if hist and hist.get("hit") is not None else 0.5
+    # линия букмекера учитывает и то, чего мы не видим (стиль команд и т.д.), поэтому прогноз сдвигаем к ней
+    fair = line + RULES["kills_trust"] * dev
+    hit = NormalDist().cdf(abs(fair - line) / RULES["kills_sd"])
     ev = hit * o - 1
     name = "ТБ" if side == "over" else "ТМ"
     out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
-           f"Исторически при таком отклонении угадано {hit * 100:.0f}%" + (f" из {hist['n']} матчей" if hist else "")
-           + f", кэф {o} → ожидание {ev * 100:+.1f}%"]
+           f"С поправкой на линию ждём ~{fair:.1f} → шанс {name} {hit * 100:.0f}%, кэф {o} → ожидание {ev * 100:+.1f}%"]
     if abs(dev) < RULES["kills_edge"]:
         out.append(f"❌ Не ставить: отклонение меньше {RULES['kills_edge']} фрагов.")
     elif ev <= 0:
@@ -189,7 +191,8 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}")
     else:
-        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o, source=source)
+        stake = make_bet(b, target, model, "kills", pick=side, line=line, pred=round(pred, 1), odds=o, p=round(hit, 4),
+                         source=source)
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
                    else "По этой карте ставка на тотал уже рассчитана.")
     return out
