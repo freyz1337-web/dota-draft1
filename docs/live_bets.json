@@ -290,6 +290,26 @@
 "v": 2,
 "actual_kills": 54,
 "winner": "dire"
+},
+{
+"id": "9167239269-kills",
+"match_id": "9167239269",
+"t": 1798187389,
+"rad": "Team Spirit Academy",
+"dire": "ggsel",
+"map": 1,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 55.5,
+"pred": 63.6,
+"odds": 1.8,
+"p": 0.5995,
+"v": 2
 }
 ],
 "rules": {
@@ -303,5 +323,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798138872
+"updated": 1798187389
 }
