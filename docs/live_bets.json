@@ -312,6 +312,26 @@
 "v": 2,
 "actual_kills": 41,
 "winner": "radiant"
+},
+{
+"id": "9167310351-kills",
+"match_id": "9167310351",
+"t": 1798190546,
+"rad": "ggsel",
+"dire": "Team Spirit Academy",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 56.5,
+"pred": 64.2,
+"odds": 1.85,
+"p": 0.5928,
+"v": 2
 }
 ],
 "rules": {
@@ -325,5 +345,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798188980
+"updated": 1798190546
 }
