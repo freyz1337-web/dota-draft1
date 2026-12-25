@@ -302,14 +302,16 @@
 "strategy": "kills",
 "source": "Oddin",
 "stake": 10.0,
-"result": null,
-"profit": null,
+"result": "lose",
+"profit": -10.0,
 "pick": "over",
 "line": 55.5,
 "pred": 63.6,
 "odds": 1.8,
 "p": 0.5995,
-"v": 2
+"v": 2,
+"actual_kills": 41,
+"winner": "radiant"
 }
 ],
 "rules": {
@@ -323,5 +325,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798187389
+"updated": 1798188980
 }
