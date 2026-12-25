@@ -334,6 +334,26 @@
 "v": 2,
 "actual_kills": 63,
 "winner": "dire"
+},
+{
+"id": "9168124432-kills",
+"match_id": "9168124432",
+"t": 1798215537,
+"rad": "Natus Vincere",
+"dire": "Kalmychata",
+"map": 1,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 56.5,
+"pred": 63.5,
+"odds": 1.78,
+"p": 0.5852,
+"v": 2
 }
 ],
 "rules": {
@@ -347,5 +367,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798192447
+"updated": 1798215537
 }
