@@ -516,6 +516,26 @@
 "v": 2,
 "actual_kills": 61,
 "winner": "dire"
+},
+{
+"id": "9170885660-kills",
+"match_id": "9170885660",
+"t": 1798308743,
+"rad": "MODUS",
+"dire": "ggsel",
+"map": 1,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "under",
+"line": 52.5,
+"pred": 47.7,
+"odds": 1.8,
+"p": 0.5707,
+"v": 2
 }
 ],
 "rules": {
@@ -529,5 +549,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798308332
+"updated": 1798308743
 }
