@@ -506,14 +506,16 @@
 "strategy": "kills",
 "source": "Oddin",
 "stake": 10.0,
-"result": null,
-"profit": null,
+"result": "win",
+"profit": 8.0,
 "pick": "over",
 "line": 58.5,
 "pred": 68.7,
 "odds": 1.8,
 "p": 0.6164,
-"v": 2
+"v": 2,
+"actual_kills": 61,
+"winner": "dire"
 }
 ],
 "rules": {
@@ -527,5 +529,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798306919
+"updated": 1798308332
 }
