@@ -424,14 +424,16 @@
 "strategy": "kills",
 "source": "Oddin",
 "stake": 10.0,
-"result": null,
-"profit": null,
+"result": "lose",
+"profit": -10.0,
 "pick": "under",
 "line": 57.5,
 "pred": 50.4,
 "odds": 1.8,
 "p": 0.5957,
-"v": 2
+"v": 2,
+"actual_kills": 74,
+"winner": "dire"
 },
 {
 "id": "9169569683-win",
@@ -444,11 +446,13 @@
 "strategy": "win",
 "source": "Oddin",
 "stake": 10.0,
-"result": null,
-"profit": null,
+"result": "win",
+"profit": 7.8,
 "pick": "dire",
 "odds": 1.78,
-"p": 0.5987
+"p": 0.5987,
+"actual_kills": 74,
+"winner": "dire"
 }
 ],
 "rules": {
@@ -462,5 +466,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798273420
+"updated": 1798277237
 }
