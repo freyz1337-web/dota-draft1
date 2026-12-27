@@ -560,6 +560,26 @@
 "v": 2,
 "actual_kills": 44,
 "winner": "dire"
+},
+{
+"id": "9172712617-kills",
+"match_id": "9172712617",
+"t": 1798374364,
+"rad": "Zero Tenacity",
+"dire": "MODUS",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "under",
+"line": 53.5,
+"pred": 44.1,
+"odds": 1.78,
+"p": 0.6401,
+"v": 2
 }
 ],
 "rules": {
@@ -573,5 +593,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798365437
+"updated": 1798374364
 }
