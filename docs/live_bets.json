@@ -648,6 +648,23 @@
 "v": 2,
 "actual_kills": 34,
 "winner": "radiant"
+},
+{
+"id": "9175193967-win",
+"match_id": "9175193967",
+"t": 1798460327,
+"rad": "Monaspa",
+"dire": "MODUS",
+"map": 1,
+"patch": "7.42a",
+"strategy": "win",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "radiant",
+"odds": 2.7,
+"p": 0.3894
 }
 ],
 "rules": {
@@ -661,5 +678,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798456017
+"updated": 1798460327
 }
