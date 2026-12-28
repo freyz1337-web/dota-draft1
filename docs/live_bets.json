@@ -667,6 +667,26 @@
 "p": 0.3894,
 "actual_kills": 46,
 "winner": "dire"
+},
+{
+"id": "9175301497-kills",
+"match_id": "9175301497",
+"t": 1798463345,
+"rad": "Monaspa",
+"dire": "MODUS",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "under",
+"line": 56.5,
+"pred": 52.1,
+"odds": 1.8,
+"p": 0.5599,
+"v": 2
 }
 ],
 "rules": {
@@ -680,5 +700,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798461673
+"updated": 1798463345
 }
