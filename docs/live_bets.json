@@ -626,6 +626,26 @@
 "v": 2,
 "actual_kills": 57,
 "winner": "dire"
+},
+{
+"id": "9175023548-kills",
+"match_id": "9175023548",
+"t": 1798454476,
+"rad": "Legends Gaming",
+"dire": "ggsel",
+"map": 2,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 57.5,
+"pred": 62.8,
+"odds": 1.8,
+"p": 0.5645,
+"v": 2
 }
 ],
 "rules": {
@@ -639,5 +659,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798400134
+"updated": 1798454476
 }
