@@ -689,6 +689,26 @@
 "v": 2,
 "actual_kills": 56,
 "winner": "dire"
+},
+{
+"id": "9177909018-kills",
+"match_id": "9177909018",
+"t": 1798553680,
+"rad": "Zero Tenacity",
+"dire": "Legends Gaming",
+"map": 3,
+"patch": "7.42a",
+"strategy": "kills",
+"source": "Oddin",
+"stake": 10.0,
+"result": null,
+"profit": null,
+"pick": "over",
+"line": 55.5,
+"pred": 62.6,
+"odds": 1.85,
+"p": 0.5881,
+"v": 2
 }
 ],
 "rules": {
@@ -702,5 +722,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798465366
+"updated": 1798553680
 }
