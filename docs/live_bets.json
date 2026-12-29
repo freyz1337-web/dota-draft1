@@ -693,7 +693,7 @@
 {
 "id": "9177909018-kills",
 "match_id": "9177909018",
-"t": 1798553680,
+"t": 1798554621,
 "rad": "Zero Tenacity",
 "dire": "Legends Gaming",
 "map": 3,
@@ -706,7 +706,7 @@
 "pick": "over",
 "line": 55.5,
 "pred": 62.6,
-"odds": 1.85,
+"odds": 1.8,
 "p": 0.5881,
 "v": 2
 }
@@ -722,5 +722,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798553680
+"updated": 1798554621
 }
