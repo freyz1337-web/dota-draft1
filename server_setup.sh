@@ -45,11 +45,22 @@ ask "Ключ OddiWire" oddiwire_key.txt
 mkdir -p .state
 ask "Токен GitHub (начинается с github_pat_)" .state/github_token
 git config credential.helper "store --file=$DIR/.state/git-credentials"
+clean_gh() {  # достаём сам токен, даже если он вставился дважды или с лишними символами
+  local t; t=$(grep -aoE 'github_pat_[A-Za-z0-9_]{82}|ghp_[A-Za-z0-9]{36}' .state/github_token | head -n 1 || true)
+  echo "   вставлено символов: $(wc -c < .state/github_token), токен распознан: $([ -n "$t" ] && echo да || echo НЕТ)"
+  if [ -n "$t" ]; then printf '%s' "$t" > .state/github_token; fi
+}
 save_gh() { printf 'https://%s:%s@github.com\n' "${REPO%%/*}" "$(cat .state/github_token)" > .state/git-credentials; }
-save_gh
-until GIT_TERMINAL_PROMPT=0 git push -q --dry-run origin HEAD:refs/heads/access-check 2>/dev/null; do
-  echo "   GitHub не пускает: у токена должно быть право Contents: Read and write для $REPO"
-  rm -f .state/github_token; ask "Токен GitHub ещё раз" .state/github_token; save_gh
+check_gh() {
+  clean_gh; save_gh
+  GH_ERR=$(GIT_TERMINAL_PROMPT=0 git push -q --dry-run origin HEAD:refs/heads/access-check 2>&1) && return 0
+  return 1
+}
+until check_gh; do
+  echo "   GitHub не пустил. Его ответ:"
+  printf '%s\n' "$GH_ERR" | sed -E 's/(github_pat_|ghp_)[A-Za-z0-9_]*/[ключ скрыт]/g; s#//[^/@]*@#//#g; s/^/     /'
+  echo "   Нужен токен для $REPO с правом Contents: Read and write"
+  rm -f .state/github_token; ask "Токен GitHub ещё раз" .state/github_token
 done
 echo "   GitHub: доступ есть"
 
