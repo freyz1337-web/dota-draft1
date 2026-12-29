@@ -10,6 +10,7 @@ import math
 import os
 import re
 import time
+from collections import deque
 from statistics import NormalDist
 
 import requests
@@ -43,6 +44,44 @@ def load_state():
         return json.load(open(STATE_FILE, encoding="utf-8"))
     except Exception:
         return {"chat": None, "sent": {}, "offset": 0}
+
+
+RESTART = False                    # /restart из Telegram: bot_loop.py увидит и перезапустит бота
+LOG = deque(maxlen=400)            # последние строки журнала (их пишет bot_loop.py) — для команды /log
+
+
+def hide(text):
+    """Убрать ключи из текста, прежде чем отправлять его в Telegram."""
+    text = re.sub(r"\b\d{6,}:[\w-]{20,}", "[ключ]", text)
+    for k in (TOKEN, oddin.key()):
+        if k:
+            text = text.replace(k, "[ключ]")
+    return text
+
+
+def log_tail(n=3500):
+    return hide("\n".join(LOG))[-n:] or "Журнал пока пуст."
+
+
+def commands(st, incoming):
+    """/log, /restart и /help — до всего остального, чтобы работали, даже если проверка матчей сломалась."""
+    global RESTART
+    rest = []
+    for msg in incoming:
+        text = (msg.get("text") or "").strip().lower()
+        if text.startswith("/log"):
+            tg("sendMessage", chat_id=st["chat"], text="Последние строки журнала:\n\n" + log_tail())
+        elif text.startswith("/restart"):
+            tg("sendMessage", chat_id=st["chat"], text="Перезапускаюсь и забираю свежие обновления. Вернусь через минуту, проверь командой /test.")
+            RESTART = True
+        elif text.startswith("/help"):
+            tg("sendMessage", chat_id=st["chat"], text="/test — проверить, что бот работает\n/log — последние строки журнала\n"
+               "/restart — перезапустить и обновить\n/demo — пример сообщения")
+        else:
+            rest.append(msg)
+    if len(rest) != len(incoming):
+        save_state(st)
+    return rest
 
 
 def save_state(st):
@@ -388,6 +427,9 @@ def main():
     if not st.get("chat"):
         print("Чат не найден: откройте бота в Telegram и нажмите Start")
         save_state(st)
+        return
+    incoming = commands(st, incoming)
+    if RESTART:
         return
     model = Model(json.load(open("docs/data.json", encoding="utf-8")))
     b = load_bets()

@@ -82,6 +82,30 @@ def code_version():
     return tuple(os.path.getmtime(f) for f in ("bot_loop.py", "live.py", "draft_model.py", "polymarket.py", "oddin.py") if os.path.exists(f))
 
 
+class Tee:
+    """Пишет в окно/журнал как обычно и запоминает последние строки для команды /log."""
+    def __init__(self, stream, keep):
+        self.stream, self.keep, self.buf = stream, keep, ""
+
+    def write(self, s):
+        self.buf += s
+        *lines, self.buf = self.buf.split("\n")
+        self.keep.extend(x for x in lines if x.strip())
+        return self.stream.write(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def restart():
+    if os.path.exists(LOCK):
+        os.remove(LOCK)
+    sys.exit(3)  # start_bot.bat или systemd запустит бота заново
+
+
 def main():
     t = token()
     if not t:
@@ -95,6 +119,8 @@ def main():
     fix_git()
     git("pull", "--rebase", "-q")
     import live  # импорт после установки токена
+    sys.stdout, sys.stderr = Tee(sys.stdout, live.LOG), Tee(sys.stderr, live.LOG)
+    fails = 0
     log("Бот запущен. Проверка турнирных матчей раз в минуту. Чтобы остановить, закрой это окно.")
     last_pull = time.time()
     version = code_version()
@@ -102,9 +128,23 @@ def main():
         open(LOCK, "w").write(str(time.time()))
         try:
             live.main()
+            if fails >= 5:
+                live.tg("sendMessage", chat_id=live.load_state().get("chat"), text="✅ Бот снова работает нормально.")
+            fails = 0
         except Exception:
             log("ошибка при проверке матчей:")
             traceback.print_exc()
+            fails += 1
+            if fails == 5:  # пять минут подряд — пишем владельцу один раз
+                try:
+                    live.tg("sendMessage", chat_id=live.load_state().get("chat"),
+                            text="⚠️ Бот 5 минут подряд не может проверить матчи. Перешли это сообщение Claude:\n\n"
+                                 + live.hide(traceback.format_exc())[-3000:])
+                except Exception:
+                    traceback.print_exc()
+        if live.RESTART:
+            log("перезапуск по команде /restart")
+            restart()
         try:
             fix_git()
             push_bets()
@@ -113,8 +153,7 @@ def main():
                 last_pull = time.time()
                 if code_version() != version:
                     log("получено обновление бота — перезапускаюсь")
-                    os.remove(LOCK)
-                    sys.exit(3)  # start_bot.bat увидит код 3 и запустит бота заново
+                    restart()
         except Exception:
             traceback.print_exc()
         time.sleep(INTERVAL)
