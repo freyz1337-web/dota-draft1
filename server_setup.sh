@@ -50,8 +50,13 @@ git config --unset-all credential.helper || true
 KEY="$DIR/.state/deploy_key"
 if [ ! -s "$KEY" ]; then rm -f "$KEY" "$KEY.pub"; ssh-keygen -q -t ed25519 -N "" -C dota-bot-server -f "$KEY"; fi
 python3 - <<'PY'
-import requests  # подлинные ключи github.com берём по HTTPS у самого GitHub
-keys = requests.get("https://api.github.com/meta", timeout=20).json()["ssh_keys"]
+import requests
+# подлинный ключ github.com (опубликован в документации GitHub); если получится, берём свежий список у самого GitHub
+keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"]
+try:
+    keys = requests.get("https://api.github.com/meta", timeout=20).json().get("ssh_keys") or keys
+except Exception:
+    pass
 open(".state/known_hosts", "w").write("".join("github.com %s\n" % k for k in keys))
 PY
 git config core.sshCommand "ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile=$DIR/.state/known_hosts"
