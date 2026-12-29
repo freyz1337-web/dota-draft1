@@ -468,7 +468,7 @@ def main():
         pm = polymarket.status() + ". OddiWire: " + oddin.status()
         tg("sendMessage", chat_id=st["chat"], text=f"Бот работает. Турнирных матчей в эфире: {len(games)}. "
            f"Polymarket {pm}.\n\n" + ("\n".join("• " + r for r in report) or "Сейчас нет турнирных матчей.")
-           + "\n\nPolymarket сейчас: " + "; ".join(f"{a} — {b}" for a, b, _ in (polymarket.pairs() or []))[:1500])
+           + "\n\nPolymarket сейчас: " + "; ".join(dict.fromkeys(f"{a} — {b}" for a, b, _ in (polymarket.pairs() or [])))[:1500])
     print(time.strftime("%H:%M:%S"), f"турнирных матчей в эфире: {len(games)}, отправлено: {sent_now}, "
           f"пропущено (нет на Polymarket): {skipped}, Polymarket {polymarket.status()}")
     for r in report:

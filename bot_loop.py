@@ -79,7 +79,7 @@ def push_bets():
 
 def code_version():
     """Время изменения файлов бота: если после git pull они обновились, бот перезапускается сам."""
-    return tuple(os.path.getmtime(f) for f in ("bot_loop.py", "live.py", "draft_model.py") if os.path.exists(f))
+    return tuple(os.path.getmtime(f) for f in ("bot_loop.py", "live.py", "draft_model.py", "polymarket.py", "oddin.py") if os.path.exists(f))
 
 
 def main():

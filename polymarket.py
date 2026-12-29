@@ -1,11 +1,8 @@
 """Список матчей Dota 2, которые есть на Polymarket.
 
-Бот присылает только такие матчи. Источники:
-  • Polymarket US (gateway.polymarket.us) — открывается из Польши;
-  • Polymarket (gamma-api.polymarket.com) — если доступен (в Польше обычно заблокирован).
+Бот присылает только такие матчи. Источник — Polymarket US (gateway.polymarket.us), он открыт и из Польши.
 Только чтение публичных данных, ничего не покупается.
 """
-import json
 import re
 import time
 import unicodedata
@@ -13,7 +10,6 @@ import unicodedata
 import requests
 
 US = "https://gateway.polymarket.us"
-COM = "https://gamma-api.polymarket.com"
 DOTA_SERIES_US = 64  # серия «dota-2» в Polymarket US
 S = requests.Session()
 S.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -55,35 +51,13 @@ def _us_pairs():
     return pairs
 
 
-def _com_pairs():
-    pairs = []
-    for offset in range(0, 1000, 200):
-        r = S.get(COM + "/events", params={"tag_slug": "dota-2", "closed": "false", "active": "true",
-                                           "limit": 200, "offset": offset}, timeout=8)
-        r.raise_for_status()
-        page = r.json()
-        for e in page:
-            for m in e.get("markets") or []:
-                if m.get("closed"):
-                    continue
-                try:
-                    outs = json.loads(m["outcomes"])
-                except Exception:
-                    continue
-                if len(outs) == 2:
-                    pairs.append((outs[0], outs[1], e.get("title")))
-        if len(page) < 200:
-            break
-    return pairs
-
-
 def pairs():
     """Пары команд из открытых рынков Dota 2 (кэш на 2 минуты). None — ни один источник не ответил."""
     now = time.time()
     if now - _cache["t"] < 120 and _cache["pairs"] is not None:
         return _cache["pairs"]
     out, ok = [], []
-    for name, fn in (("Polymarket US", _us_pairs), ("Polymarket", _com_pairs)):
+    for name, fn in (("Polymarket US", _us_pairs),):
         if _cache["down_until"].get(name, 0) > now:
             continue
         try:
@@ -92,8 +66,7 @@ def pairs():
             _cache["errors"].pop(name, None)
         except Exception as e:
             _cache["errors"][name] = str(e)[:100]
-            # Polymarket US обычно доступен — повторяем через 2 минуты; .com в Польше заблокирован — раз в полчаса
-            _cache["down_until"][name] = now + (60 if name == "Polymarket US" else 30 * 60)
+            _cache["down_until"][name] = now + 60  # повторим через минуту
             print(f"{name} недоступен:", e)
     if ok:
         _cache.update(t=now, pairs=out, sources=ok, good=out, good_t=now)
