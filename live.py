@@ -212,6 +212,18 @@ def make_bet(b, target, model, strategy, **kw):
     return stake
 
 
+NO_KILLS, NO_WIN = "Тотал не ставим:", "Победу не ставим:"
+
+
+def verdict(out):
+    """Что писать в Telegram: сделанные ставки и причину, если тотал (или единственный рынок) не поставили."""
+    bets = [x for x in out if x.startswith("✅")]
+    why = [x for x in out if x.startswith((NO_KILLS, "По этой карте"))] or ([] if bets else [x for x in out if x.startswith(NO_WIN)])
+    if not bets:
+        why = [re.sub(r"^(Тотал|Победу) не ставим:", "Не ставим:", x) for x in why]
+    return bets + why or ["Не ставим."]
+
+
 def judge_kills(b, target, model, line, odds, source="Parik24"):
     pred = target["pred"]
     dev = pred - line
@@ -225,9 +237,10 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
            f"С поправкой на линию ждём ~{fair:.1f} → шанс {name} {hit * 100:.0f}%, кэф {o} → ожидание {ev * 100:+.1f}%"]
     if abs(dev) < RULES["kills_edge"]:
-        out.append(f"❌ Не ставить: отклонение меньше {RULES['kills_edge']} фрагов.")
+        out.append(f"{NO_KILLS} линия {line}, разница {math.floor(abs(dev) * 10) / 10}")
     elif ev <= 0:
-        out.append("❌ Не ставить: при таком кэфе невыгодно.")
+        out.append(f"{NO_KILLS} линия {line}, разница {math.floor(abs(dev) * 10) / 10}, но кэф на {name} {o} маловат "
+                   f"(нужен от {math.floor(100 / hit + 1) / 100:.2f})")
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: {name} {line}</b> по кэфу {o}")
     else:
@@ -250,7 +263,7 @@ def judge_win(b, target, model, o1, o2, source="Parik24"):
     pick, o, ev = ("radiant", o1, ev1) if ev1 >= ev2 else ("dire", o2, ev2)
     team = target["rad"] if pick == "radiant" else target["dire"]
     if ev < RULES["win_ev"]:
-        out.append("❌ Не ставить: драфт не даёт перевеса над линией букмекера.")
+        out.append(f"{NO_WIN} драфт не даёт перевеса над кэфами букмекера")
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}")
     else:
@@ -266,16 +279,18 @@ def auto_bets(b, model, g, target):
     q = oddin.map_odds(target["rad"], target["dire"], target.get("map"))
     if "error" in q:
         print("   кэфы Oddin:", q["error"])
-        return ["Не ставим (кэфов Oddin нет — можешь прислать кэфы с Parik24)."]
+        return [f"Не ставим: {html.escape(q['error'])}. Можешь прислать кэфы с Parik24."]
     out = []
     if q.get("kills"):
         line, po, pu = q["kills"]
         out += judge_kills(b, target, model, line, [po, pu], source="Oddin")
+    else:
+        out.append(f"{NO_KILLS} тотала на эту карту у Oddin нет")
     if q.get("win"):
         out += judge_win(b, target, model, q["win"][0], q["win"][1], source="Oddin")
     for x in out:  # подробности — только в окно бота, не в Telegram
         print("   ", re.sub(r"<[^>]+>", "", x))
-    return [x for x in out if x.startswith("✅")] or ["Не ставим."]  # пишем только то, что ставим
+    return verdict(out)
 
 
 HELP = ("Ответь (Reply) на сообщение с драфтом кэфами с Parik24:\n"
@@ -305,8 +320,9 @@ def handle_reply(b, st, model, msg):
             out += [""] + judge_win(b, target, model, o1, o2)
         else:
             out += ["", "Кэфы на победу странные, пропускаю."]
-    head, rest = out[0], [x for x in out[1:] if x.startswith(("✅", "Кэфы на победу", "По этой карте"))]
-    out = [head] + (rest or ["Не ставим."])  # пишем только то, что ставим
+    odd = [x for x in out[1:] if x.startswith("Кэфы на победу")]
+    res = verdict(out[1:])
+    out = [out[0]] + ([] if odd and res == ["Не ставим."] else res) + odd
     if target.get("demo"):
         out += ["", "🧪 Это пример — ставки не записаны."]
     return "\n".join(out)
