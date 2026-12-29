@@ -10,12 +10,12 @@ SERVICE=dota-bot
 
 echo "== 1/4. Ставлю программы (1-2 минуты)"
 sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 python3-requests >/dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git python3 python3-requests openssh-client >/dev/null
 sudo timedatectl set-timezone Europe/Warsaw || true
 
 echo "== 2/4. Скачиваю бота"
 sudo systemctl stop "$SERVICE" 2>/dev/null || true
-if [ -d "$DIR/.git" ]; then git -C "$DIR" pull -q --rebase --autostash; else git clone -q "https://github.com/$REPO.git" "$DIR"; fi
+if [ -d "$DIR/.git" ]; then git -C "$DIR" pull -q --rebase --autostash "https://github.com/$REPO.git" main; else git clone -q "https://github.com/$REPO.git" "$DIR"; fi
 cd "$DIR"
 umask 077
 
@@ -43,25 +43,32 @@ PY
 do rm -f bot_token.txt; ask "Токен Telegram-бота ещё раз" bot_token.txt; done
 ask "Ключ OddiWire" oddiwire_key.txt
 mkdir -p .state
-ask "Токен GitHub (начинается с github_pat_)" .state/github_token
-git config credential.helper "store --file=$DIR/.state/git-credentials"
-clean_gh() {  # достаём сам токен, даже если он вставился дважды или с лишними символами
-  local t; t=$(grep -aoE 'github_pat_[A-Za-z0-9_]{82}|ghp_[A-Za-z0-9]{36}' .state/github_token | head -n 1 || true)
-  echo "   вставлено символов: $(wc -c < .state/github_token), токен распознан: $([ -n "$t" ] && echo да || echo НЕТ)"
-  if [ -n "$t" ]; then printf '%s' "$t" > .state/github_token; fi
-}
-save_gh() { printf 'https://%s:%s@github.com\n' "${REPO%%/*}" "$(cat .state/github_token)" > .state/git-credentials; }
-check_gh() {
-  clean_gh; save_gh
-  GH_ERR=$(GIT_TERMINAL_PROMPT=0 git push -q --dry-run origin HEAD:refs/heads/access-check 2>&1) && return 0
-  return 1
-}
-until check_gh; do
-  echo "   GitHub не пустил. Его ответ:"
-  printf '%s\n' "$GH_ERR" | sed -E 's/(github_pat_|ghp_)[A-Za-z0-9_]*/[ключ скрыт]/g; s#//[^/@]*@#//#g; s/^/     /'
-  echo "   Нужен токен для $REPO с правом Contents: Read and write"
-  rm -f .state/github_token; ask "Токен GitHub ещё раз" .state/github_token
-done
+
+# Доступ к GitHub: сервер создаёт свой ключ. Секретная половина остаётся здесь, открытую добавляют в репозиторий
+rm -f .state/github_token .state/git-credentials
+git config --unset-all credential.helper || true
+KEY="$DIR/.state/deploy_key"
+if [ ! -s "$KEY" ]; then rm -f "$KEY" "$KEY.pub"; ssh-keygen -q -t ed25519 -N "" -C dota-bot-server -f "$KEY"; fi
+python3 - <<'PY'
+import requests  # подлинные ключи github.com берём по HTTPS у самого GitHub
+keys = requests.get("https://api.github.com/meta", timeout=20).json()["ssh_keys"]
+open(".state/known_hosts", "w").write("".join("github.com %s\n" % k for k in keys))
+PY
+git config core.sshCommand "ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 -o UserKnownHostsFile=$DIR/.state/known_hosts"
+git remote set-url origin "git@github.com:$REPO.git"
+if ! git push -q --dry-run origin HEAD:refs/heads/access-check 2>/dev/null; then
+  clear 2>/dev/null || true
+  echo "== Ключ сервера для GitHub (он НЕ секретный):"
+  echo
+  cat "$KEY.pub"
+  echo
+  ssh-keygen -lf "$KEY.pub"
+  echo
+  echo "Добавить: https://github.com/$REPO/settings/keys/new (с галочкой Allow write access)"
+  echo "Больше ничего нажимать не надо. Жду, пока ключ добавят, и продолжу сам. Окно не закрывай."
+  while ! GH_ERR=$(git push -q --dry-run origin HEAD:refs/heads/access-check 2>&1); do printf .; sleep 10; done
+  echo
+fi
 echo "   GitHub: доступ есть"
 
 echo "== 4/4. Включаю автозапуск"

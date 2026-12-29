@@ -36,5 +36,5 @@ MIN_RANK (70 = Divine 0 и выше), MAX_PRO, MAX_PUB_PAGES. Ключ OpenDota 
 ## Бот на сервере (без домашнего компьютера)
 На любом сервере с Debian/Ubuntu:
 `curl -fsSLO https://raw.githubusercontent.com/freyz1337-web/dota-draft1/main/server_setup.sh && bash server_setup.sh`
-Скрипт спросит токен Telegram, ключ OddiWire и токен GitHub (Contents: Read and write) и включит автозапуск.
+Скрипт спросит токен Telegram и ключ OddiWire, покажет открытый ключ сервера (его добавляют в Settings → Deploy keys с правом записи) и включит автозапуск.
 Одновременно бот должен работать только в одном месте: либо на компьютере, либо на сервере.
