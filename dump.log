@@ -1,9 +1,8 @@
 история фрагов: 35075 матчей, обновлены файлы: ['history/2026-12.jsonl.gz']
-ошибка в модели победы: FileNotFoundError(2, 'No such file or directory')
-Traceback (most recent call last):
-  File "/home/runner/work/dota-draft1/dota-draft1/research_dump.py", line 2, in <module>
-    r=k.run(collect.get);print(r and r["matches"]);R=k.load();print("без полей",sum(len(x)<14 for x in R.values()),"последний",max(x[1] for x in R.values()),len(json.load(open("docs/win.json"))["players"]))
-  File "/home/runner/work/dota-draft1/dota-draft1/kills_model.py", line 198, in run
-    with open(OUT, "w", encoding="utf-8") as h:
-         ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-FileNotFoundError: [Errno 2] No such file or directory: 'docs/kills.json'
+модель победы: 35075 матчей, 3100 игроков
+модель фрагов: среднее 58.64 ошибка 17.03 → 15.73 [{'lo': 0, 'hi': 2, 'n': 566, 'hit': 0.5512}, {'lo': 2, 'hi': 4, 'n': 480, 'hit': 0.6167}, {'lo': 4, 'hi': 6, 'n': 409, 'hit': 0.6504}, {'lo': 6, 'hi': 8, 'n': 314, 'hit': 0.7325}, {'lo': 8, 'hi': None, 'n': 488, 'hit': 0.75}]
+35075
+без полей 0 последний 2026-12-29 20:58 3100
+proMatches [('2026-12-29 20:58', 'Zero Tenacity', 'Yellow Submarine', 'PREMIER SERIES 2'), ('2026-12-29 19:40', 'Zero Tenacity', 'Yellow Submarine', 'PREMIER SERIES 2'), ('2026-12-29 18:15', 'Yellow Submarine', 'Zero Tenacity', 'PREMIER SERIES 2'), ('2026-12-29 17:08', 'Zero Tenacity', 'Yellow Submarine', 'PREMIER SERIES 2'), ('2026-12-29 16:01', 'Zero Tenacity', 'Yellow Submarine', 'PREMIER SERIES 2')]
+live лиги []
+[{'a': 1798577925, 'n': 22}]
