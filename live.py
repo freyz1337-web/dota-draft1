@@ -35,6 +35,7 @@ RULES = {
     "win_min_known": 7,        # сколько из 10 игроков модель должна знать
     "win_model": 2,            # версия модели победы: 2 — команды + игроки + герои (с 02.01.2027)
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
+    "kills_edge_over": 6,      # для ТБ строже (с 02.01.2027): на настоящих кэфах ТБ с разницей 4–6 были в минусе
     "kills_trust": 0.5,        # насколько верим своему прогнозу против линии: 0.5 — берём середину между ними
     "kills_sd_k": 0.27,        # обычный разброс фрагов: 27% от прогноза (по прошлым картам)
     "kills_model": 2,          # версия модели тоталов: 2 — герои + команды + игроки + лига (с 24.12.2026)
@@ -252,8 +253,10 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
     name = "ТБ" if side == "over" else "ТМ"
     out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
            f"С поправкой на линию ждём ~{fair:.1f} → шанс {name} {hit * 100:.0f}%, кэф {o} → ожидание {ev * 100:+.1f}%"]
-    if abs(dev) < RULES["kills_edge"]:
-        out.append(f"{NO_KILLS} линия {line}, разница {math.floor(abs(dev) * 10) / 10}")
+    need = RULES["kills_edge_over"] if side == "over" else RULES["kills_edge"]
+    if abs(dev) < need:
+        out.append(f"{NO_KILLS} линия {line}, разница {math.floor(abs(dev) * 10) / 10}"
+                   + (f" (для ТБ нужно от {need})" if abs(dev) >= RULES["kills_edge"] else ""))
     elif ev <= 0:
         out.append(f"{NO_KILLS} линия {line}, разница {math.floor(abs(dev) * 10) / 10}, но кэф на {name} {o} маловат "
                    f"(нужен от {math.floor(100 / hit + 1) / 100:.2f})")

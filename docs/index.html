@@ -201,7 +201,7 @@ function bets(){
     c.appendChild(svg);c.appendChild(el("div","Банк после каждой ставки","note"));
   }
   $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы — Oddin (бот берёт их сам) или Parik24 (ты присылаешь их боту). Ставка — "+(R.stake_usd?"$"+R.stake_usd+" всегда":Math.round((R.stake||0.01)*100)+"% от текущего банка")+". "
-    +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при этом кэфе это выгодно. Прогноз учитывает героев, команды, игроков и лигу, а затем осторожно сдвигается к линии букмекера."
+    +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии: для ТМ от "+(R.kills_edge||4)+" фрагов, для ТБ от "+(R.kills_edge_over||6)+", и при этом кэфе это выгодно. Прогноз учитывает героев, команды, игроков и лигу, а затем осторожно сдвигается к линии букмекера."
       :"Победа: шанс — середина между кэфом букмекера и моделью (сила команд, рейтинг и опыт игроков, герои). Ставка — если ожидание от +"+Math.round((R.win_ev||0.05)*100)+"% и кэф ниже "+(R.win_max_odds||3)+".")
     +" Звёздочкой отмечены первые ставки по условному кэфу 1.85.";
   const what=b=>b.strategy==="kills"?(b.pick==="over"?"ТБ ":"ТМ ")+b.line:"Победа "+(b.pick==="radiant"?b.rad:b.dire);
@@ -335,7 +335,7 @@ function totalsPred(ids){
   return out;
 }
 // Совет по кэфам букмекера — та же логика, что в Telegram-боте (live.py: judge_kills, judge_win)
-const WIN_EV=0.03, KILLS_EDGE=4;
+const WIN_EV=0.03, KILLS_EDGE=4, KILLS_EDGE_OVER=6;
 const num=v=>{const n=parseFloat(String(v||"").replace(",","."));return isFinite(n)?n:null};
 const KILLS_TRUST=0.5, KILLS_SD_K=0.27;
 function ncdf(z){ // функция нормального распределения для z>=0
@@ -350,10 +350,10 @@ function advice(pRad,T){
     const pred=T.kills.pred, dev=pred-line, side=dev>0?"ТБ":"ТМ";
     const o=dev>0?(oo||ou||1.85):(ou||oo||1.85);
     const fair=line+KILLS_TRUST*dev, hit=ncdf(Math.abs(fair-line)/(KILLS_SD_K*fair)), ev=hit*o-1;
-    const ok=Math.abs(dev)>=KILLS_EDGE&&ev>0;
+    const need=dev>0?KILLS_EDGE_OVER:KILLS_EDGE, ok=Math.abs(dev)>=need&&ev>0;
     box("Тотал фрагов",["Линия "+line+", модель ждёт ~"+Math.round(pred)+" фрагов → "+side+" "+line+" (отклонение "+Math.abs(dev).toFixed(1)+")",
       "С поправкой на линию ждём ~"+fair.toFixed(1)+" → шанс "+side+" "+pct(hit)+", кэф "+o+" → ожидание "+(ev>=0?"+":"")+(ev*100).toFixed(1)+"%"],
-      ok?"✅ Ставить: "+side+" "+line+" по кэфу "+o:(Math.abs(dev)<KILLS_EDGE?"❌ Не ставить: отклонение меньше "+KILLS_EDGE+" фрагов":"❌ Не ставить: при таком кэфе невыгодно"),ok);
+      ok?"✅ Ставить: "+side+" "+line+" по кэфу "+o:(Math.abs(dev)<need?"❌ Не ставить: для "+side+" нужна разница от "+need+" фрагов":"❌ Не ставить: при таком кэфе невыгодно"),ok);
   }
   if(o1!=null&&o2!=null&&o1>1&&o2>1){
     const pb=(1/o1)/(1/o1+1/o2);
