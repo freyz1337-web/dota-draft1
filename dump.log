@@ -1,6 +1,9 @@
-история фрагов: 26736 матчей, обновлены файлы: ['history/2026-12.jsonl.gz']
-модель фрагов: среднее 58.47 ошибка 17.16 → 15.81 [{'lo': 0, 'hi': 2, 'n': 572, 'hit': 0.5559}, {'lo': 2, 'hi': 4, 'n': 496, 'hit': 0.5988}, {'lo': 4, 'hi': 6, 'n': 410, 'hit': 0.6537}, {'lo': 6, 'hi': 8, 'n': 282, 'hit': 0.734}, {'lo': 8, 'hi': None, 'n': 485, 'hit': 0.7608}]
-26736
-2
-{'match_id': '9165359527', 'league_id': 19635, 'team_id_radiant': 9586122, 'team_id_dire': 9948367, 'team_name_radiant': '4Pirates', 'series_id': 1181639, 'game_time': 2916} str [(114162163, 121, 0), (188351504, 58, 1), (450454900, 126, 1)] 10
-{'match_id': '9165420216', 'league_id': 19944, 'team_id_radiant': 10348482, 'team_id_dire': 10382449, 'team_name_radiant': 'RISE', 'series_id': 1181648, 'game_time': 2323} str [(116881520, 155, 1), (206642367, 80, 0), (116585378, 16, 0)] 10
+история фрагов: 35075 матчей, обновлены файлы: ['history/2026-12.jsonl.gz']
+ошибка в модели победы: FileNotFoundError(2, 'No such file or directory')
+Traceback (most recent call last):
+  File "/home/runner/work/dota-draft1/dota-draft1/research_dump.py", line 2, in <module>
+    r=k.run(collect.get);print(r and r["matches"]);R=k.load();print("без полей",sum(len(x)<14 for x in R.values()),"последний",max(x[1] for x in R.values()),len(json.load(open("docs/win.json"))["players"]))
+  File "/home/runner/work/dota-draft1/dota-draft1/kills_model.py", line 198, in run
+    with open(OUT, "w", encoding="utf-8") as h:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'docs/kills.json'
