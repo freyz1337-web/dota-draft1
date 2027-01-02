@@ -716,7 +716,11 @@
 "rules": {
 "start_bank": 1000.0,
 "stake_usd": 10,
-"win_ev": 0.03,
+"win_ev": 0.05,
+"win_trust": 0.5,
+"win_max_odds": 3.0,
+"win_min_known": 7,
+"win_model": 2,
 "kills_edge": 4,
 "kills_trust": 0.5,
 "kills_sd_k": 0.27,
@@ -724,5 +728,5 @@
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798556948
+"updated": 1798881650
 }
