@@ -12,12 +12,7 @@ def call(p,**q):
         time.sleep(5.2 if "hist" in p else 1.5)
         return r.json() if r.status_code==200 else None
 def save(n,d):json.dump(d,open(f"raw/{n}.json","w"))
-save("bookmakers",call("/bookmakers"))
-f=call("/fixtures",sportId=16,**{"from":"2026-12-22","to":"2026-12-30"});save("fix_1222",f)
-def pick(t,k=0):
-    g=[x for x in f if t in (x["tournamentName"] or "") and x["statusName"]=="Finished" and x["externalProviders"].get("oddinId")];return g[len(g)//2+k] if g else None
-for t,bs in(("EPL Masters",("pinnacle","1xbet","ggbet,thunderpick","stake,betway","bet365,unibet","parimatch","rivalry,vave","cloudbet,bcgame")),("ESL Challenger",("pinnacle","1xbet","ggbet,thunderpick"))):
-    x=pick(t)
-    if not x: continue
-    print(x["fixtureId"],x["participant1Name"],x["participant2Name"],x["startTime"])
-    for b in bs: save(f"h_{x['fixtureId']}_{b.replace(',','-')}",call("/historical-odds",fixtureId=x["fixtureId"],bookmakers=b))
+import datetime as D
+d=D.date(2026,10,1)
+while d<D.date(2026,12,31):
+    e=min(d+D.timedelta(9),D.date(2026,12,31));save(f"fix_{d}",call("/fixtures",sportId=16,**{"from":str(d),"to":str(e)}));d=e
