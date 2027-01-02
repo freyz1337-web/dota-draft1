@@ -12,10 +12,12 @@ def call(p,**q):
         time.sleep(5.2 if "hist" in p else 1.5)
         return r.json() if r.status_code==200 else None
 def save(n,d):json.dump(d,open(f"raw/{n}.json","w"))
-save("account",call("/account"));save("markets",call("/markets",sportId=16))
-f=call("/fixtures",sportId=16,**{"from":"2026-12-20","to":"2026-12-29"});save("fix_1220",f)
-g=[x for x in f or [] if x.get("hasOdds") and x.get("statusName")=="Finished"];print(len(f or []),len(g))
-for x in g[::max(1,len(g)//3)][:3]:
-    for b in("pinnacle","1xbet,ggbet,thunderpick"):
-        save(f"h_{x['fixtureId']}_{b[:4]}",call("/historical-odds",fixtureId=x["fixtureId"],bookmakers=b))
-save("account2",call("/account"))
+save("bookmakers",call("/bookmakers"))
+f=call("/fixtures",sportId=16,**{"from":"2026-12-22","to":"2026-12-30"});save("fix_1222",f)
+def pick(t,k=0):
+    g=[x for x in f if t in (x["tournamentName"] or "") and x["statusName"]=="Finished" and x["externalProviders"].get("oddinId")];return g[len(g)//2+k] if g else None
+for t,bs in(("EPL Masters",("pinnacle","1xbet","ggbet,thunderpick","stake,betway","bet365,unibet","parimatch","rivalry,vave","cloudbet,bcgame")),("ESL Challenger",("pinnacle","1xbet","ggbet,thunderpick"))):
+    x=pick(t)
+    if not x: continue
+    print(x["fixtureId"],x["participant1Name"],x["participant2Name"],x["startTime"])
+    for b in bs: save(f"h_{x['fixtureId']}_{b.replace(',','-')}",call("/historical-odds",fixtureId=x["fixtureId"],bookmakers=b))
