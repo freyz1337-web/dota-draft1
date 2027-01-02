@@ -4,7 +4,8 @@
 что на самом деле объясняется стилем команды или лиги. Запускается из collect.py каждые 6 часов.
   history/ГГГГ-ММ.jsonl.gz — матчи (меняется только файл текущего месяца)
   docs/kills.json          — готовые поправки, их читает бот (draft_model.py); часть идёт в data.json для сайта
-Строка истории: [match_id, start_time, фраги, 1 если про-турнир, лига, команда R, команда D, [герои R], [герои D], [10 игроков]]
+Строка истории: [match_id, start_time, фраги, 1 если про-турнир, лига, команда R, команда D, [герои R], [герои D], [10 игроков],
+                 фраги R, фраги D, победа R (1/0), длительность]  — последние 4 поля нужны win_model.py
 """
 import glob
 import gzip
@@ -58,16 +59,20 @@ def make_row(m, players):
     return [m["match_id"], m["start_time"], m["radiant_score"] + m["dire_score"],
             int(m.get("tier") in ("professional", "premium")), m.get("leagueid") or 0,
             m.get("radiant_team_id") or 0, m.get("dire_team_id") or 0,
-            [p[1] for p in r], [p[1] for p in d], [p[2] or 0 for p in pl]]
+            [p[1] for p in r], [p[1] for p in d], [p[2] or 0 for p in pl],
+            m["radiant_score"], m["dire_score"], int(bool(m.get("radiant_win"))), int(m["duration"])]
 
 
 def update(get, rows):
     """Докачать новые матчи одним-двумя SQL-запросами к OpenDota (с перекрытием в 3 дня: данные приходят с опозданием)."""
     last = max((r[1] for r in rows.values()), default=int(time.time()) - 30 * 86400)
     a, now, months = last - 3 * 86400, int(time.time()), set()
+    old = [r[1] for r in rows.values() if len(r) < 14 and r[1] > now - 60 * 86400]  # строки старого формата — докачать поля
+    if old:
+        a = min(a, min(old) - 3600)
     while a < now:
         b = min(a + 6 * 86400, now)
-        ms = get("/explorer", {"sql": "select m.match_id,m.start_time,m.duration,m.radiant_score,m.dire_score,"
+        ms = get("/explorer", {"sql": "select m.match_id,m.start_time,m.duration,m.radiant_win,m.radiant_score,m.dire_score,"
                                "m.radiant_team_id,m.dire_team_id,m.leagueid,l.tier from matches m left join leagues l"
                                f" using(leagueid) where m.start_time>={a} and m.start_time<{b}"})
         ps = get("/explorer", {"sql": "select p.match_id,p.player_slot,p.hero_id,p.account_id from player_matches p"
@@ -182,6 +187,11 @@ def run(get=None):
         update(get, rows)
     if len(rows) < 1000:
         return None
+    try:
+        import win_model
+        win_model.run(rows)
+    except Exception as e:  # модель победы не должна мешать модели фрагов
+        print("ошибка в модели победы:", repr(e))
     f = Fit(rows)
     data = f.export()
     data["check"] = f.check()

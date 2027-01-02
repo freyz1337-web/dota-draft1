@@ -12,7 +12,9 @@ from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
-INTERVAL = 60          # секунд между проверками (чаще нельзя: лимит бесплатного OpenDota)
+INTERVAL = 60          # обычная пауза между проверками, секунд
+FAST = 30              # днём и вечером проверяем чаще: каждая минута после пиков съедает преимущество
+OD_LIMIT = 2500        # запросов к OpenDota в сутки (бесплатно 3000), дальше — снова раз в минуту
 PULL_EVERY = 10 * 60   # раз в 10 минут забираем свежую статистику героев с GitHub
 LOCK = os.path.join(HERE, ".state", "bot.lock")
 
@@ -100,6 +102,12 @@ class Tee:
         return getattr(self.stream, name)
 
 
+def pause():
+    import live
+    hour = time.localtime().tm_hour
+    return FAST if (hour >= 8 or hour < 1) and live.od_calls() < OD_LIMIT else INTERVAL
+
+
 def restart():
     if os.path.exists(LOCK):
         os.remove(LOCK)
@@ -121,7 +129,7 @@ def main():
     import live  # импорт после установки токена
     sys.stdout, sys.stderr = Tee(sys.stdout, live.LOG), Tee(sys.stderr, live.LOG)
     fails = 0
-    log("Бот запущен. Проверка турнирных матчей раз в минуту. Чтобы остановить, закрой это окно.")
+    log("Бот запущен. Проверка турнирных матчей каждые 30–60 секунд. Чтобы остановить, закрой это окно.")
     last_pull = time.time()
     version = code_version()
     while True:
@@ -156,7 +164,7 @@ def main():
                     restart()
         except Exception:
             traceback.print_exc()
-        time.sleep(INTERVAL)
+        time.sleep(pause())
 
 
 if __name__ == "__main__":

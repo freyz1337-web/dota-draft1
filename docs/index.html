@@ -64,7 +64,7 @@ th.s{cursor:pointer}
 <div class="card" id="empty" hidden>Данных пока нет. После первого запуска обновления на GitHub здесь появится статистика.</div>
 
 <section id="t-bets">
-<div class="bar"><label>Стратегия <select id="bst"><option value="kills2">Тотал — новая модель (с 24.12)</option><option value="kills">Тотал — все ставки</option><option value="win">Победа на карте</option></select></label></div>
+<div class="bar"><label>Стратегия <select id="bst"><option value="kills2">Тотал — новая модель (с 24.12)</option><option value="kills">Тотал — все ставки</option><option value="win2">Победа — новая модель (с 02.01)</option><option value="win">Победа — все ставки</option></select></label></div>
 <div class="card">
 <h2>Виртуальный банк</h2>
 <div class="kpis" id="bk"></div>
@@ -183,8 +183,8 @@ let LB=null;
 function bets(){
   const k=$("bk");k.textContent="";
   if(!LB||!LB.bets){k.textContent="Ставок пока нет. Бот делает их по готовым пикам турнирных матчей.";return}
-  const R=LB.rules||{}, sel=$("bst").value, st=sel==="win"?"win":"kills", start=R.start_bank||1000, odds=R.odds||1.85;
-  const all=LB.bets.filter(b=>b.strategy===st&&(sel!=="kills2"||b.v>=2)).sort((a,b)=>a.t-b.t);
+  const R=LB.rules||{}, sel=$("bst").value, st=sel.startsWith("win")?"win":"kills", start=R.start_bank||1000, odds=R.odds||1.85;
+  const all=LB.bets.filter(b=>b.strategy===st&&(!sel.endsWith("2")||b.v>=2)).sort((a,b)=>a.t-b.t);
   const done=all.filter(b=>b.result&&b.result!=="void"), open=all.filter(b=>!b.result);
   const profit=done.reduce((s,b)=>s+(b.profit||0),0), staked=done.reduce((s,b)=>s+b.stake,0), won=done.filter(b=>b.result==="win").length;
   const bank=start+profit;
@@ -202,7 +202,7 @@ function bets(){
   }
   $("bnote").textContent="Ставки виртуальные, по готовым пикам, только на матчи, которые есть на Polymarket. Кэфы — Oddin (бот берёт их сам) или Parik24 (ты присылаешь их боту). Ставка — "+(R.stake_usd?"$"+R.stake_usd+" всегда":Math.round((R.stake||0.01)*100)+"% от текущего банка")+". "
     +(st==="kills"?"Тотал: ставка делается, если прогноз модели отличается от линии на "+(R.kills_edge||4)+"+ фрага и при этом кэфе это выгодно. Прогноз учитывает героев, команды, игроков и лигу, а затем осторожно сдвигается к линии букмекера."
-      :"Победа: модель берёт шанс из кэфов букмекера (они учитывают силу команд), добавляет поправку на драфт и ставит, если ожидание от +"+Math.round((R.win_ev||0.03)*100)+"%.")
+      :"Победа: шанс — середина между кэфом букмекера и моделью (сила команд, рейтинг и опыт игроков, герои). Ставка — если ожидание от +"+Math.round((R.win_ev||0.05)*100)+"% и кэф ниже "+(R.win_max_odds||3)+".")
     +" Звёздочкой отмечены первые ставки по условному кэфу 1.85.";
   const what=b=>b.strategy==="kills"?(b.pick==="over"?"ТБ ":"ТМ ")+b.line:"Победа "+(b.pick==="radiant"?b.rad:b.dire);
   const fc=b=>b.strategy==="kills"?"~"+Math.round(b.pred)+" фрагов":pct(b.p);
@@ -356,13 +356,10 @@ function advice(pRad,T){
       ok?"✅ Ставить: "+side+" "+line+" по кэфу "+o:(Math.abs(dev)<KILLS_EDGE?"❌ Не ставить: отклонение меньше "+KILLS_EDGE+" фрагов":"❌ Не ставить: при таком кэфе невыгодно"),ok);
   }
   if(o1!=null&&o2!=null&&o1>1&&o2>1){
-    const lg=p=>{p=Math.min(Math.max(p,1e-4),1-1e-4);return Math.log(p/(1-p))};
-    const pb=(1/o1)/(1/o1+1/o2), p1=1/(1+Math.exp(-(lg(pb)+lg(pRad))));
-    const ev1=p1*o1-1, ev2=(1-p1)*o2-1, best=ev1>=ev2?["левая команда (П1)",o1,ev1]:["правая команда (П2)",o2,ev2];
-    const ok=best[2]>=WIN_EV, f=v=>(v>=0?"+":"")+(v*100).toFixed(1)+"%";
-    box("Победа на карте",["Букмекер: левая "+pct(pb)+", с поправкой на драфт "+pct(p1),
-      "Ожидание: П1 по "+o1+" → "+f(ev1)+", П2 по "+o2+" → "+f(ev2)],
-      ok?"✅ Ставить: "+best[0]+" по кэфу "+best[1]:"❌ Не ставить: драфт не даёт перевеса над линией букмекера",ok);
+    const pb=(1/o1)/(1/o1+1/o2);
+    box("Победа на карте",["Букмекер без маржи: левая "+pct(pb)+", правая "+pct(1-pb),
+      "По одному драфту ставить на победу не стоит: на настоящих кэфах он ничего не добавил."],
+      "ℹ️ Ставку на победу считает бот: он знает ещё команды и игроков",false);
   }
   if(a.children.length)a.appendChild(el("p","Это подсказка: на сайте ставки не записываются в банк. Банк ведёт бот — по кэфам, которые ты присылаешь ему в Telegram.","note"));
 }

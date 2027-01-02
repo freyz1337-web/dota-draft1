@@ -7,6 +7,7 @@ import math
 import os
 
 KILLS_FILE = "docs/kills.json"  # модель фрагов (kills_model.py): герои + команды + игроки + лига
+WIN_FILE = "docs/win.json"      # модель победы (win_model.py): команды + игроки + герои
 K = 30  # сила сглаживания: при K играх у героя про-статистика и опора весят одинаково
 
 
@@ -20,6 +21,10 @@ class Model:
             self.kills = json.load(open(KILLS_FILE, encoding="utf-8")) if os.path.exists(KILLS_FILE) else data.get("kills")
         except ValueError:
             self.kills = data.get("kills")
+        try:
+            self.win = json.load(open(WIN_FILE, encoding="utf-8"))
+        except (OSError, ValueError):
+            self.win = None
         self.data = data
         self.patch = patch or data["patches"][0]
         st = data["stats"].get(self.patch, {})
@@ -60,6 +65,20 @@ class Model:
             prior = d / (n + K) if n else 0.0
         d, n = raw(self.hero(hid, "pro"), mean_pro) if mean_pro is not None else (0.0, 0)
         return (d + K * prior) / (n + K)
+
+    def win_full(self, rad, dire, teams=(0, 0), players=((), ())):
+        """Шанс Radiant с учётом силы команд, игроков и героев; второе число — сколько игроков модель знает."""
+        m = self.win
+        if not m:
+            return None, 0
+        z, known = m["side"], 0
+        for s, hs, t, pl in ((1, rad, teams[0], players[0]), (-1, dire, teams[1], players[1])):
+            z += s * (sum(m["heroes"].get(str(h), 0) for h in hs) + m["teams"].get(str(t), 0))
+            for p in pl:
+                c = m["players"].get(str(p))
+                known += c is not None
+                z += s * (c or 0)
+        return 1 / (1 + math.exp(-z)), known
 
     def kills_pred(self, heroes, ctx=None):
         """Прогноз фрагов: среднее + поправки героев, а если известны — команд, игроков и лиги.

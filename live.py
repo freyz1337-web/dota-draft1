@@ -29,7 +29,11 @@ BETS_FILE = "docs/live_bets.json"
 RULES = {
     "start_bank": 1000.0,      # стартовый банк каждой стратегии, $
     "stake_usd": 10,           # ставка — всегда $10
-    "win_ev": 0.03,            # победа: ставим, если ожидание по твоим кэфам П1/П2 от +3%
+    "win_ev": 0.05,            # победа: ставим, если ожидание не меньше 5%
+    "win_trust": 0.5,          # вес нашей модели против кэфа букмекера
+    "win_max_odds": 3.0,       # кэфы от 3 на истории теряли почти половину банка
+    "win_min_known": 7,        # сколько из 10 игроков модель должна знать
+    "win_model": 2,            # версия модели победы: 2 — команды + игроки + герои (с 02.01.2027)
     "kills_edge": 4,           # тотал: ставим, если прогноз отличается от твоей линии на 4+ фрага
     "kills_trust": 0.5,        # насколько верим своему прогнозу против линии: 0.5 — берём середину между ними
     "kills_sd_k": 0.27,        # обычный разброс фрагов: 27% от прогноза (по прошлым картам)
@@ -126,7 +130,19 @@ def updates(st):
     return mine
 
 
+OD_CALLS = {"day": "", "n": 0}
+
+
+def od_calls():
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    if OD_CALLS["day"] != day:
+        OD_CALLS.update(day=day, n=0)
+    return OD_CALLS["n"]
+
+
 def od(path):
+    od_calls()
+    OD_CALLS["n"] += 1
     try:
         r = S.get(OD + path, timeout=30)
         return r.json() if r.status_code == 200 else None
@@ -252,23 +268,28 @@ def judge_kills(b, target, model, line, odds, source="Parik24"):
 
 
 def judge_win(b, target, model, o1, o2, source="Parik24"):
-    """Кэфы букмекера уже учитывают силу команд; модель добавляет к ним поправку на драфт."""
+    """Шанс = середина между кэфом букмекера (без маржи) и нашей моделью силы команд, игроков и героев."""
     e = html.escape
-    p1_book = (1 / o1) / (1 / o1 + 1 / o2)                      # шанс первой команды по букмекеру, без маржи
-    p_draft = target.get("p_draft", 0.5)
-    p1 = 1 / (1 + math.exp(-(logit(p1_book) + logit(p_draft))))  # + поправка на драфт
+    p_model = target.get("p_win")
+    if p_model is None or (target.get("known", 0) < RULES["win_min_known"] and not target.get("demo")):
+        return [f"{NO_WIN} мало данных об игроках"]
+    p1_book = (1 / o1) / (1 / o1 + 1 / o2)
+    a = RULES["win_trust"]
+    p1 = 1 / (1 + math.exp(-((1 - a) * logit(p1_book) + a * logit(p_model))))
     ev1, ev2 = p1 * o1 - 1, (1 - p1) * o2 - 1
-    out = [f"<b>Победа:</b> букмекер {e(target['rad'])} {pct(p1_book)}, с поправкой на драфт {pct(p1)}",
+    out = [f"<b>Победа:</b> букмекер {e(target['rad'])} {pct(p1_book)}, модель {pct(p_model)}, вместе {pct(p1)}",
            f"Ожидание: {e(target['rad'])} по {o1} → {ev1 * 100:+.1f}%, {e(target['dire'])} по {o2} → {ev2 * 100:+.1f}%"]
     pick, o, ev = ("radiant", o1, ev1) if ev1 >= ev2 else ("dire", o2, ev2)
     team = target["rad"] if pick == "radiant" else target["dire"]
     if ev < RULES["win_ev"]:
-        out.append(f"{NO_WIN} драфт не даёт перевеса над кэфами букмекера")
+        out.append(f"{NO_WIN} нет перевеса над кэфами букмекера")
+    elif o >= RULES["win_max_odds"]:
+        out.append(f"{NO_WIN} кэф {o} слишком высокий, на такие кэфы ставки были сильно в минусе")
     elif target.get("demo"):
         out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}")
     else:
         stake = make_bet(b, target, model, "win", pick=pick, odds=o, p=round(p1 if pick == "radiant" else 1 - p1, 4),
-                         source=source)
+                         v=RULES["win_model"], source=source)
         out.append(f"✅ <b>Ставить: победа {e(team)}</b> по кэфу {o}. Виртуальная ставка ${stake:.2f}" if stake is not None
                    else "По этой карте ставка на победу уже рассчитана.")
     return out
@@ -377,6 +398,13 @@ def ctx_of(g):
             "leagues": [g["league_id"]] if g.get("league_id") else []}
 
 
+def win_ctx(model, g, rad, dire):
+    """Прогноз победы новой моделью: {"p_win", "known"} для target."""
+    side = lambda t: [p.get("account_id") for p in g.get("players") or [] if p.get("team") == t and p.get("account_id")]
+    p, known = model.win_full(rad, dire, (g.get("team_id_radiant"), g.get("team_id_dire")), (side(0), side(1)))
+    return {"p_win": p, "known": known}
+
+
 def message(model, g, rad, dire, map_no):
     e = html.escape
     rn, dn = g.get("team_name_radiant") or "Radiant", g.get("team_name_dire") or "Dire"
@@ -428,7 +456,8 @@ def demo(st, model):
     if res.get("ok") and kills:
         st["msgs"][str(res["result"]["message_id"])] = {"match_id": 0, "t": int(time.time()), "map": 2, "demo": True,
                                                          "rad": "Team Spirit", "dire": "Team Liquid", "pred": kills["pred"],
-                                                         "p_draft": model.win_prob(hs[:5], hs[5:])}
+                                                         "p_draft": model.win_prob(hs[:5], hs[5:]),
+                                                         **win_ctx(model, g, hs[:5], hs[5:])}
 
 
 def main():
@@ -504,7 +533,8 @@ def main():
             print(f"    {pair}: прогноз фрагов {kills0['pred']:.1f}, узнал команд и игроков: {kills0.get('known', 0)} из 12")
         target = {"match_id": g["match_id"], "t": int(time.time()), "map": map_no,
                   "rad": g.get("team_name_radiant") or "Radiant", "dire": g.get("team_name_dire") or "Dire",
-                  "pred": kills0["pred"] if kills0 else None, "p_draft": model.win_prob(rad, dire)}
+                  "pred": kills0["pred"] if kills0 else None, "p_draft": model.win_prob(rad, dire),
+                  **win_ctx(model, g, rad, dire)}
         if kills0:
             bets_now = auto_bets(b, model, g, target)
             if bets_now:
