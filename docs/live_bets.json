@@ -722,11 +722,12 @@
 "win_min_known": 7,
 "win_model": 2,
 "kills_edge": 4,
+"kills_edge_over": 6,
 "kills_trust": 0.5,
 "kills_sd_k": 0.27,
 "kills_model": 2,
 "kills_odds_default": 1.85,
 "reply_minutes": 30
 },
-"updated": 1798881650
+"updated": 1798882886
 }
