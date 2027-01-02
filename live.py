@@ -241,14 +241,28 @@ def verdict(out):
     return bets + why or ["Не ставим."]
 
 
+def chance(pred, line):
+    """Прогноз, сдвинутый к линии, и шанс нашей стороны."""
+    fair = line + RULES["kills_trust"] * (pred - line)
+    return fair, NormalDist().cdf(abs(fair - line) / (RULES["kills_sd_k"] * fair))
+
+
+def borders(pred):
+    """Крайние линии (x.5) для ТМ и ТБ и минимальный кэф на них — чтобы сразу сверить с Parik24."""
+    out = []
+    for name, line in (("ТМ", math.ceil(pred + RULES["kills_edge"] - 0.5 - 1e-9) + 0.5),
+                       ("ТБ", math.floor(pred - RULES["kills_edge_over"] - 0.5 + 1e-9) + 0.5)):
+        out.append((name, line, math.floor(100 / chance(pred, line)[1] + 1) / 100))
+    return out
+
+
 def judge_kills(b, target, model, line, odds, source="Parik24"):
     pred = target["pred"]
     dev = pred - line
     side = "over" if dev > 0 else "under"
     o = (odds[0] if side == "over" else odds[1]) if len(odds) >= 2 else (odds[0] if odds else RULES["kills_odds_default"])
     # линия букмекера учитывает и то, чего мы не видим (стиль команд и т.д.), поэтому прогноз сдвигаем к ней
-    fair = line + RULES["kills_trust"] * dev
-    hit = NormalDist().cdf(abs(fair - line) / (RULES["kills_sd_k"] * fair))
+    fair, hit = chance(pred, line)
     ev = hit * o - 1
     name = "ТБ" if side == "over" else "ТМ"
     out = [f"<b>Тотал:</b> линия {line}, модель ждёт ~{pred:.0f} фрагов → {name} {line} (отклонение {abs(dev):.1f})",
@@ -435,6 +449,12 @@ def message(model, g, rad, dire, map_no):
         lines.append(f"Время: ~{fmt_minutes(t['pred'])} при среднем {fmt_minutes(t['mean'])} → тотал {side}")
         lines.append(f"   ({e(strength(t['hist']))})")
     lines.append("")
+    if tot.get("kills"):
+        (_, lu, ou), (_, lo, oo) = borders(tot["kills"]["pred"])
+        lines.append("<b>Для Parik24:</b>")
+        lines.append(f"   ТМ — линия {lu} или выше, кэф от {ou:.2f}")
+        lines.append(f"   ТБ — линия {lo} или ниже, кэф от {oo:.2f}")
+        lines.append("")
     lines.append(f"👉 Ответь кэфами с Parik24: <code>тотал ТБ ТМ П1 П2</code>, например <code>62.5 1.89 1.81 1.75 2.05</code>"
                  f"\n   П1 — {e(rn)}, П2 — {e(dn)}")
     return "\n".join(lines)
